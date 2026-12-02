@@ -16,7 +16,7 @@ import { PriorityTierChangeDialog, updateLeadPriorityWithReason } from "@/compon
 import { RejectLeadDialog, rejectLeadsWithCriteria } from "@/components/leads/RejectLeadDialog";
 import {
   ArrowLeft, Phone, Mail, Building2, Globe, StickyNote,
-  Check, X, Pencil, MessageSquare, Calendar, FileText, Send, Loader2, Trash2, CalendarCheck, Link2, Sparkles,
+  Check, X, Pencil, MessageSquare, Calendar, FileText, Send, Loader2, Trash2, CalendarCheck, Link2, Sparkles, ExternalLink,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -96,7 +96,7 @@ const LeadDetailPage = () => {
     enabled: !!id,
   });
 
-  // Fetch team members for assign dropdown - only show team/task_manager (not owner/admin)
+  // Fetch all active members for assign dropdown so owner/admin assignees never render blank
   const { data: teamMembers = [] } = useQuery({
     queryKey: ["team-members-assignable"],
     queryFn: async () => {
@@ -104,7 +104,6 @@ const LeadDetailPage = () => {
         .from("profiles")
         .select("id, name, role")
         .eq("status", "active")
-        .in("role", ["team", "task_manager"])
         .order("name");
       return data || [];
     },
@@ -332,18 +331,23 @@ const LeadDetailPage = () => {
   const isAssignedLeadMember = lead.assigned_to === profile?.id;
   const canManageLead = isOwnerOrAdmin || isAssignedLeadMember;
 
+  const formatExternalHref = (rawUrl: string) =>
+    /^https?:\/\//i.test(rawUrl.trim()) ? rawUrl.trim() : `https://${rawUrl.trim()}`;
+
   const InfoRow = ({
     icon: Icon,
     label,
     field,
     value,
     editable = true,
+    isUrl = false,
   }: {
     icon: typeof Phone;
     label: string;
     field: string;
     value: string | null;
     editable?: boolean;
+    isUrl?: boolean;
   }) => (
     <div className="group flex items-start gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-muted/30">
       <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
@@ -370,7 +374,19 @@ const LeadDetailPage = () => {
           </div>
         ) : (
           <div className="flex items-center gap-1.5">
-            <p className="text-sm text-foreground">{value || "—"}</p>
+            {isUrl && value ? (
+              <a
+                href={formatExternalHref(value)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline break-all"
+              >
+                <span>{value}</span>
+                <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+              </a>
+            ) : (
+              <p className="text-sm text-foreground">{value || "—"}</p>
+            )}
             {editable && canManageLead && (
               <button
                 onClick={() => startEdit(field, value || "")}
@@ -399,6 +415,15 @@ const LeadDetailPage = () => {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start">
+          {lead.website_url && (
+            <Button asChild variant="outline" size="sm" className="gap-1.5">
+              <a href={formatExternalHref(lead.website_url)} target="_blank" rel="noopener noreferrer">
+                <Globe className="h-3.5 w-3.5" />
+                Visit Website
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            </Button>
+          )}
           {lead.priority_tier && (
             <span className={cn("rounded-full border px-2.5 py-1 font-mono text-[10px] font-semibold", priorityConf?.color || "border-border bg-muted text-muted-foreground")}>
               {lead.priority_tier}
@@ -482,6 +507,7 @@ const LeadDetailPage = () => {
                     <SelectValue placeholder="Unset" />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="unset" disabled>Unset</SelectItem>
                     {PRIORITY_TIER_OPTIONS.map((t) => (
                       <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
                     ))}
@@ -523,8 +549,8 @@ const LeadDetailPage = () => {
               <InfoRow icon={Phone} label="Phone" field="phone" value={lead.phone} />
               <InfoRow icon={Mail} label="Email" field="email" value={lead.email} />
               <InfoRow icon={Building2} label="Company" field="company_name" value={lead.company_name} />
-              <InfoRow icon={Globe} label="Website URL" field="website_url" value={lead.website_url} />
-              <InfoRow icon={Link2} label="Source URL" field="source_url" value={lead.source_url} />
+              <InfoRow icon={Globe} label="Website URL" field="website_url" value={lead.website_url} isUrl />
+              <InfoRow icon={Link2} label="Source URL" field="source_url" value={lead.source_url} isUrl />
             </div>
           </div>
 
