@@ -5,10 +5,9 @@ import {
 
 const FUNNEL_COLORS = [
   "hsl(217, 91%, 60%)",  // new_lead - primary
-  "hsl(199, 89%, 48%)",  // audit_booked - accent
-  "hsl(38, 92%, 50%)",   // audit_done - warning
   "hsl(262, 83%, 58%)",  // in_progress - purple
   "hsl(160, 84%, 39%)",  // lead_won - success
+  "hsl(25, 95%, 53%)",   // rejected - orange
   "hsl(0, 84%, 60%)",    // lead_lost - destructive
 ];
 

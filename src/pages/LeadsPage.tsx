@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search, Plus, Download, Upload, ChevronLeft, ChevronRight, Trash2, UserPlus, X, ArrowUpDown, LayoutGrid, List } from "lucide-react";
+import { Search, Plus, Download, Upload, ChevronLeft, ChevronRight, Trash2, UserPlus, X, ArrowUpDown, LayoutGrid, List, CalendarCheck, FileText } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,6 +32,8 @@ import { notifyLeadAssigned } from "@/lib/email-notifications";
 import NewLeadDrawer from "@/components/NewLeadDrawer";
 import ImportLeadsDialog from "@/components/ImportLeadsDialog";
 import LeadsKanbanView from "@/components/leads/LeadsKanbanView";
+import { PriorityTierChangeDialog, updateLeadPriorityWithReason } from "@/components/leads/PriorityTierChangeDialog";
+import { RejectLeadDialog, rejectLeadsWithCriteria } from "@/components/leads/RejectLeadDialog";
 import { exportLeadsCsv } from "@/lib/csv-utils";
 import { cn } from "@/lib/utils";
 import { useDebounce } from "@/hooks/use-debounce";
@@ -39,29 +41,20 @@ import { useCustomFieldDefs, useCustomFieldValues, useCustomFieldValuesRaw } fro
 import { getAssignmentVisibilityMode } from "@/lib/assignment-visibility";
 import { InlineEditableCell } from "@/components/InlineEditableCell";
 import { CustomFieldTableCell } from "@/components/CustomFieldTableCell";
-
-const leadStatusConfig: Record<string, { label: string; color: string }> = {
-  new_lead: { label: "New Lead", color: "bg-muted text-muted-foreground" },
-  audit_booked: { label: "Audit Booked", color: "bg-primary/20 text-primary" },
-  audit_done: { label: "Audit Done", color: "bg-accent/20 text-accent" },
-  in_progress: { label: "In Progress", color: "bg-warning/20 text-warning" },
-  lead_won: { label: "Lead Won", color: "bg-success/20 text-success" },
-  lead_lost: { label: "Lead Lost", color: "bg-destructive/20 text-destructive" },
-};
-
-const leadStatusTabs = [
-  { key: "all", label: "All Leads" },
-  { key: "new_lead", label: "New Lead" },
-  { key: "audit_booked", label: "Audit Booked" },
-  { key: "audit_done", label: "Audit Done" },
-  { key: "in_progress", label: "In Progress" },
-  { key: "lead_won", label: "Lead Won" },
-  { key: "lead_lost", label: "Lead Lost" },
-];
+import {
+  LEAD_STATUS_CONFIG,
+  LEAD_STATUS_TABS,
+  PRIORITY_TIER_MAP,
+  PRIORITY_TIER_OPTIONS,
+  getLeadStatusConfig,
+  type PriorityTier,
+  type RejectionCriterionKey,
+} from "@/lib/lead-config";
 
 function invalidateLeadRelatedQueries(queryClient: ReturnType<typeof useQueryClient>) {
   queryClient.invalidateQueries({ queryKey: ["leads"] });
   queryClient.invalidateQueries({ queryKey: ["leads-kanban"] });
+  queryClient.invalidateQueries({ queryKey: ["meetings"] });
   queryClient.invalidateQueries({ queryKey: ["clients"] });
   queryClient.invalidateQueries({ queryKey: ["tasks"] });
   queryClient.invalidateQueries({ queryKey: ["leads-dashboard"] });
@@ -74,6 +67,7 @@ const LeadsPage = () => {
   const [viewMode, setViewMode] = useState<"table" | "kanban">("table");
   const debouncedSearch = useDebounce(search, 400);
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [priorityFilter, setPriorityFilter] = useState<string>("all");
   const [assignedFilter, setAssignedFilter] = useState<string>("all");
   const [dateFilter, setDateFilter] = useState<string>("all");
   const [page, setPage] = useState(1);
@@ -85,6 +79,15 @@ const LeadsPage = () => {
   const [statusDialogOpen, setStatusDialogOpen] = useState(false);
   const [bulkAssignTo, setBulkAssignTo] = useState("");
   const [bulkStatus, setBulkStatus] = useState("");
+  const [pendingPriorityChange, setPendingPriorityChange] = useState<{
+    leadId: string;
+    leadName: string;
+    fromTier: string | null | undefined;
+    toTier: PriorityTier;
+  } | null>(null);
+  const [pendingRejectLeads, setPendingRejectLeads] = useState<
+    { id: string; name: string; status: string; assigned_to?: string | null }[]
+  >([]);
   const perPage = 25;
   const navigate = useNavigate();
   const { profile } = useAuth();
@@ -97,7 +100,7 @@ const LeadsPage = () => {
   const visibilityMode = getAssignmentVisibilityMode(profile);
 
   const { data, isLoading } = useQuery({
-    queryKey: ["leads", statusFilter, debouncedSearch, assignedFilter, dateFilter, page],
+    queryKey: ["leads", statusFilter, priorityFilter, debouncedSearch, assignedFilter, dateFilter, page],
     queryFn: async () => {
       const from = (page - 1) * perPage;
       const to = from + perPage - 1;
@@ -116,6 +119,10 @@ const LeadsPage = () => {
       }
 
       if (statusFilter !== "all") query = query.eq("status", statusFilter as any);
+      if (priorityFilter !== "all") {
+        if (priorityFilter === "unset") query = query.is("priority_tier", null);
+        else query = query.eq("priority_tier", priorityFilter);
+      }
       if (visibilityMode === "all" && assignedFilter !== "all") {
         if (assignedFilter === "unassigned") {
           query = query.is("assigned_to", null);
@@ -156,7 +163,7 @@ const LeadsPage = () => {
 
   // Kanban: fetch all leads (no pagination)
   const { data: kanbanData, isLoading: kanbanLoading } = useQuery({
-    queryKey: ["leads-kanban", statusFilter, debouncedSearch, assignedFilter, dateFilter],
+    queryKey: ["leads-kanban", statusFilter, priorityFilter, debouncedSearch, assignedFilter, dateFilter],
     enabled: viewMode === "kanban",
     queryFn: async () => {
       let query = supabase
@@ -172,6 +179,10 @@ const LeadsPage = () => {
       }
 
       if (statusFilter !== "all") query = query.eq("status", statusFilter as any);
+      if (priorityFilter !== "all") {
+        if (priorityFilter === "unset") query = query.is("priority_tier", null);
+        else query = query.eq("priority_tier", priorityFilter);
+      }
       if (visibilityMode === "all" && assignedFilter !== "all") {
         if (assignedFilter === "unassigned") query = query.is("assigned_to", null);
         else query = query.eq("assigned_to", assignedFilter);
@@ -200,6 +211,97 @@ const LeadsPage = () => {
   const leadIds = leads.map((l) => l.id);
   const { data: customFieldValues = {} } = useCustomFieldValues("lead", leadIds);
   const { data: customFieldValuesRaw = {} } = useCustomFieldValuesRaw("lead", leadIds);
+
+  const { data: attachmentCounts = {} } = useQuery({
+    queryKey: ["lead-attachments-counts", leadIds],
+    enabled: leadIds.length > 0,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("lead_attachments")
+        .select("lead_id")
+        .in("lead_id", leadIds);
+      if (error) return {} as Record<string, number>;
+      const counts: Record<string, number> = {};
+      for (const row of data || []) {
+        counts[row.lead_id] = (counts[row.lead_id] || 0) + 1;
+      }
+      return counts;
+    },
+  });
+
+  const priorityMutation = useMutation({
+    mutationFn: async (params: {
+      leadId: string;
+      leadName: string;
+      fromTier: string | null | undefined;
+      toTier: PriorityTier;
+      reason: string;
+    }) => {
+      await updateLeadPriorityWithReason({ ...params, userId: profile?.id });
+    },
+    onSuccess: () => {
+      invalidateLeadRelatedQueries(queryClient);
+      toast({ title: "Priority tier updated" });
+      setPendingPriorityChange(null);
+    },
+    onError: (err: Error) => {
+      toast({ title: "Priority update failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const rejectMutation = useMutation({
+    mutationFn: async ({ reasons, notes }: { reasons: RejectionCriterionKey[]; notes: string }) => {
+      await rejectLeadsWithCriteria({
+        leadsInfo: pendingRejectLeads,
+        reasons,
+        notes,
+        userId: profile?.id,
+      });
+    },
+    onSuccess: () => {
+      invalidateLeadRelatedQueries(queryClient);
+      queryClient.invalidateQueries({ queryKey: ["rejected-leads"] });
+      toast({ title: `${pendingRejectLeads.length} lead(s) marked as Rejected` });
+      setPendingRejectLeads([]);
+      clearSelection();
+      setStatusDialogOpen(false);
+      setBulkStatus("");
+    },
+    onError: (err: Error) => {
+      toast({ title: "Reject failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const moveToMeeting = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const targetLeads = leads.filter((l) => ids.includes(l.id));
+      const wonLeads = targetLeads.filter((l) => l.status === "lead_won");
+      if (wonLeads.length === 0) {
+        throw new Error("Only 'Lead Won' leads can be moved to the Meeting tab.");
+      }
+      const wonIds = wonLeads.map((l) => l.id);
+      const { error } = await supabase
+        .from("leads")
+        .update({ moved_to_meeting: true, moved_to_meeting_at: new Date().toISOString() })
+        .in("id", wonIds);
+      if (error) throw error;
+      for (const l of wonLeads) {
+        logActivity({ entity: "lead", entityId: l.id, action: "moved_to_meeting", metadata: { name: l.name } });
+      }
+      return { movedCount: wonIds.length, skippedCount: ids.length - wonIds.length };
+    },
+    onSuccess: ({ movedCount, skippedCount }) => {
+      invalidateLeadRelatedQueries(queryClient);
+      clearSelection();
+      toast({
+        title: `${movedCount} won lead${movedCount > 1 ? "s" : ""} moved to Meeting`,
+        description: skippedCount > 0 ? `${skippedCount} non-won lead(s) skipped.` : undefined,
+      });
+    },
+    onError: (err: Error) => {
+      toast({ title: "Move to Meeting failed", description: err.message, variant: "destructive" });
+    },
+  });
 
   const updateLead = useMutation({
     mutationFn: async ({ leadId, updates }: { leadId: string; updates: Record<string, unknown> }) => {
@@ -279,14 +381,22 @@ const LeadsPage = () => {
   const bulkStatusChange = useMutation({
     mutationFn: async () => {
       const ids = Array.from(selected);
+      if (bulkStatus === "rejected") {
+        const selectedLeads = leads.filter((l) => ids.includes(l.id));
+        setPendingRejectLeads(selectedLeads.map((l) => ({ id: l.id, name: l.name, status: l.status, assigned_to: l.assigned_to })));
+        setStatusDialogOpen(false);
+        return "OPEN_REJECT_DIALOG";
+      }
       const { error } = await supabase.from("leads").update({ status: bulkStatus as any }).in("id", ids);
       if (error) throw error;
       for (const id of ids) {
         const lead = leads.find((l) => l.id === id);
         logActivity({ entity: "lead", entityId: id, action: "status_changed", metadata: { name: lead?.name, from: lead?.status, to: bulkStatus } });
       }
+      return "DONE";
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
+      if (res === "OPEN_REJECT_DIALOG") return;
       invalidateLeadRelatedQueries(queryClient);
       toast({ title: `${selected.size} lead(s) status updated` });
       clearSelection();
@@ -373,7 +483,23 @@ const LeadsPage = () => {
           <span className="text-sm font-medium text-foreground">
             {selected.size} lead{selected.size !== 1 ? "s" : ""} selected
           </span>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            {(() => {
+              const selectedWonCount = leads.filter((l) => selected.has(l.id) && l.status === "lead_won").length;
+              return (
+                <Button
+                  variant="default"
+                  size="sm"
+                  className="gap-2"
+                  disabled={selectedWonCount === 0 || moveToMeeting.isPending}
+                  title={selectedWonCount === 0 ? "Select 'Lead Won' leads to move to Meeting" : "Move selected won leads to Meeting tab"}
+                  onClick={() => moveToMeeting.mutate(Array.from(selected))}
+                >
+                  <CalendarCheck className="h-4 w-4" />
+                  Move to Meeting{selectedWonCount > 0 ? ` (${selectedWonCount})` : ""}
+                </Button>
+              );
+            })()}
             {isOwnerOrAdmin && (
               <>
                 <Button variant="outline" size="sm" className="gap-2" onClick={() => setStatusDialogOpen(true)}>
@@ -412,8 +538,20 @@ const LeadsPage = () => {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Status</SelectItem>
-            {Object.entries(leadStatusConfig).map(([key, config]) => (
+            {Object.entries(LEAD_STATUS_CONFIG).map(([key, config]) => (
               <SelectItem key={key} value={key}>{config.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={priorityFilter} onValueChange={(v) => { setPriorityFilter(v); setPage(1); }}>
+          <SelectTrigger className="h-9 w-40 border-border bg-muted/30 text-sm">
+            <SelectValue placeholder="All Priority" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Priority</SelectItem>
+            <SelectItem value="unset">Unset</SelectItem>
+            {PRIORITY_TIER_OPTIONS.map((t) => (
+              <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
             ))}
           </SelectContent>
         </Select>
@@ -445,9 +583,9 @@ const LeadsPage = () => {
       </div>
 
       <div className="flex flex-wrap gap-2">
-        {leadStatusTabs.map((tab) => {
+        {LEAD_STATUS_TABS.map((tab) => {
           const active = statusFilter === tab.key;
-          const colorClasses = tab.key === "all" ? "bg-muted text-muted-foreground" : leadStatusConfig[tab.key]?.color;
+          const colorClasses = tab.key === "all" ? "bg-muted text-muted-foreground" : LEAD_STATUS_CONFIG[tab.key]?.color;
           return (
             <Button
               key={tab.key}
@@ -486,7 +624,9 @@ const LeadsPage = () => {
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Email</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Company</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Phone</th>
+              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Priority</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Status</th>
+              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">PDFs</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Assigned To</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Created</th>
               {customFieldDefs.map((def) => (
@@ -498,18 +638,22 @@ const LeadsPage = () => {
             {isLoading ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <tr key={i} className="border-b border-border/50">
-                  {Array.from({ length: (isOwnerOrAdmin ? 8 : 7) + customFieldDefs.length }).map((_, j) => (
+                  {Array.from({ length: (isOwnerOrAdmin ? 10 : 9) + customFieldDefs.length }).map((_, j) => (
                     <td key={j} className="px-4 py-3"><div className="h-4 w-24 animate-pulse rounded bg-muted" /></td>
                   ))}
                 </tr>
               ))
             ) : leads.length === 0 ? (
               <tr>
-                <td colSpan={(isOwnerOrAdmin ? 8 : 7) + customFieldDefs.length} className="px-4 py-12 text-center text-muted-foreground">No leads found</td>
+                <td colSpan={(isOwnerOrAdmin ? 10 : 9) + customFieldDefs.length} className="px-4 py-12 text-center text-muted-foreground">No leads found</td>
               </tr>
             ) : (
               leads.map((lead) => {
-                const statusConf = leadStatusConfig[lead.status] || leadStatusConfig.new_lead;
+                const statusConf = getLeadStatusConfig(lead.status);
+                const priorityConf = lead.priority_tier && lead.priority_tier in PRIORITY_TIER_MAP
+                  ? PRIORITY_TIER_MAP[lead.priority_tier as PriorityTier]
+                  : null;
+                const pdfCount = attachmentCounts[lead.id] || 0;
                 const assignedName = (lead as any).profiles?.name || "Unassigned";
                 const isSelected = selected.has(lead.id);
                 const canManageLead = isOwnerOrAdmin || lead.assigned_to === profile?.id;
@@ -552,8 +696,51 @@ const LeadsPage = () => {
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                       {canManageLead ? (
                         <Select
+                          value={lead.priority_tier || "unset"}
+                          onValueChange={(v) => {
+                            if (v === "unset" || v === lead.priority_tier) return;
+                            setPendingPriorityChange({
+                              leadId: lead.id,
+                              leadName: lead.name,
+                              fromTier: lead.priority_tier,
+                              toTier: v as PriorityTier,
+                            });
+                          }}
+                        >
+                          <SelectTrigger
+                            className={cn(
+                              "h-7 w-[86px] border px-2 py-0.5 font-mono text-[10px] font-semibold",
+                              priorityConf?.color || "border-border bg-muted/40 text-muted-foreground"
+                            )}
+                          >
+                            <SelectValue>{lead.priority_tier || "—"}</SelectValue>
+                          </SelectTrigger>
+                          <SelectContent>
+                            {PRIORITY_TIER_OPTIONS.map((t) => (
+                              <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <span
+                          className={cn(
+                            "inline-block rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold",
+                            priorityConf?.color || "border-border bg-muted/40 text-muted-foreground"
+                          )}
+                        >
+                          {lead.priority_tier || "—"}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                      {canManageLead ? (
+                        <Select
                           value={lead.status}
                           onValueChange={async (v) => {
+                            if (v === "rejected") {
+                              setPendingRejectLeads([{ id: lead.id, name: lead.name, status: lead.status, assigned_to: lead.assigned_to }]);
+                              return;
+                            }
                             const oldStatus = lead.status;
                             const { error } = await supabase.from("leads").update({ status: v as any }).eq("id", lead.id);
                             if (error) {
@@ -565,11 +752,11 @@ const LeadsPage = () => {
                             sendStatusEmail({ entity: "lead", entityName: lead.name, oldStatus, newStatus: v, assignedTo: lead.assigned_to });
                           }}
                         >
-                          <SelectTrigger className={`h-7 w-[130px] border-none px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider ${statusConf.color}`}>
+                          <SelectTrigger className={`h-7 w-[140px] border-none px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider ${statusConf.color}`}>
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            {Object.entries(leadStatusConfig).map(([key, config]) => (
+                            {Object.entries(LEAD_STATUS_CONFIG).map(([key, config]) => (
                               <SelectItem key={key} value={key}>{config.label}</SelectItem>
                             ))}
                           </SelectContent>
@@ -578,6 +765,15 @@ const LeadsPage = () => {
                         <span className={`inline-block rounded-full px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-wider ${statusConf.color}`}>
                           {statusConf.label}
                         </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-muted-foreground">
+                      {pdfCount > 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                          <FileText className="h-3 w-3" /> {pdfCount}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-muted-foreground/60">—</span>
                       )}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">{assignedName}</td>
@@ -668,7 +864,7 @@ const LeadsPage = () => {
           <Select value={bulkStatus} onValueChange={setBulkStatus}>
             <SelectTrigger className="w-full border-border"><SelectValue placeholder="Select status" /></SelectTrigger>
             <SelectContent>
-              {Object.entries(leadStatusConfig).map(([key, config]) => (
+              {Object.entries(LEAD_STATUS_CONFIG).map(([key, config]) => (
                 <SelectItem key={key} value={key}>
                   <div className="flex items-center gap-2">
                     <span className={cn("h-2 w-2 rounded-full", config.color.split(" ")[0])} />
@@ -686,6 +882,34 @@ const LeadsPage = () => {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <PriorityTierChangeDialog
+        open={!!pendingPriorityChange}
+        onOpenChange={(open) => {
+          if (!open) setPendingPriorityChange(null);
+        }}
+        leadName={pendingPriorityChange?.leadName || ""}
+        currentTier={pendingPriorityChange?.fromTier}
+        targetTier={pendingPriorityChange?.toTier || null}
+        isPending={priorityMutation.isPending}
+        onConfirm={async (reason) => {
+          if (!pendingPriorityChange) return;
+          await priorityMutation.mutateAsync({ ...pendingPriorityChange, reason });
+        }}
+      />
+
+      <RejectLeadDialog
+        open={pendingRejectLeads.length > 0}
+        onOpenChange={(open) => {
+          if (!open) setPendingRejectLeads([]);
+        }}
+        leadName={pendingRejectLeads[0]?.name || ""}
+        leadCount={pendingRejectLeads.length}
+        isPending={rejectMutation.isPending}
+        onConfirm={async (reasons, notes) => {
+          await rejectMutation.mutateAsync({ reasons, notes });
+        }}
+      />
     </div>
   );
 };

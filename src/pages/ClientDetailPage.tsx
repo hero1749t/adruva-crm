@@ -28,6 +28,7 @@ import { CommunicationLog } from "@/components/CommunicationLog";
 import { ClientAIInsights } from "@/components/ClientAIInsights";
 import { ApplyServiceTemplateDialog } from "@/components/ApplyServiceTemplateDialog";
 import { CustomFieldsSection } from "@/components/CustomFieldsSection";
+import { LeadPdfAttachments } from "@/components/leads/LeadPdfAttachments";
 import { PropertyMultiSelect } from "@/components/PropertyMultiSelect";
 import { getPropertyOptionLabels, useEntityPropertyOptions } from "@/lib/property-options";
 import { runPaymentAutomationSweep } from "@/lib/payment-automation";
@@ -584,6 +585,31 @@ const ClientDetailPage = () => {
 
               {/* Onboarding */}
               <OnboardingChecklist clientId={id!} clientName={client.client_name} />
+
+              {/* 8-Point Delivery Handoff Dossier */}
+              {(client as any).handoff_dossier && (
+                <div className="rounded-xl border border-border bg-card p-5 space-y-2">
+                  <h2 className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">
+                    8-Point Delivery Handoff Dossier
+                  </h2>
+                  <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+                    <div><span className="text-muted-foreground">Company & URL:</span> <span className="text-foreground">{(client as any).handoff_dossier.company_and_url || "—"}</span></div>
+                    <div><span className="text-muted-foreground">Decision Maker:</span> <span className="text-foreground">{(client as any).handoff_dossier.decision_maker || "—"}</span></div>
+                    <div><span className="text-muted-foreground">Public Trigger:</span> <span className="text-foreground">{(client as any).handoff_dossier.public_trigger || "—"}</span></div>
+                    <div><span className="text-muted-foreground">Offer Bundle:</span> <span className="text-foreground">{(client as any).handoff_dossier.offer_bundle || "—"}</span></div>
+                    <div className="sm:col-span-2"><span className="text-muted-foreground">Buyer Pain Quote:</span> <span className="text-foreground">{(client as any).handoff_dossier.buyer_pain_quote || "—"}</span></div>
+                  </div>
+                </div>
+              )}
+
+              {/* Linked Lead PDFs */}
+              {((client as any).source_lead_id || client.lead_id) && (
+                <LeadPdfAttachments
+                  leadId={(client as any).source_lead_id || client.lead_id!}
+                  leadName={client.client_name}
+                  canEdit={canManageClient}
+                />
+              )}
 
               {/* Task Progress */}
               {totalTasks > 0 && (

@@ -230,10 +230,9 @@ const ReportsPage = () => {
   const leadFunnelData = useMemo(() => {
     const stages = [
       { key: "new_lead", label: "New Lead" },
-      { key: "audit_booked", label: "Audit Booked" },
-      { key: "audit_done", label: "Audit Done" },
       { key: "in_progress", label: "In Progress" },
       { key: "lead_won", label: "Won" },
+      { key: "rejected", label: "Rejected Leads" },
       { key: "lead_lost", label: "Lost" },
     ];
     const counts: Record<string, number> = {};

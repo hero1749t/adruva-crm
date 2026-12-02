@@ -156,12 +156,14 @@ export type Database = {
           contract_end_date: string | null
           created_at: string | null
           email: string
+          handoff_dossier: Json | null
           id: string
           lead_id: string | null
           monthly_payment: number | null
           phone: string | null
           plan: string | null
           source: string | null
+          source_lead_id: string | null
           services: string[] | null
           start_date: string | null
           status: Database["public"]["Enums"]["client_status"] | null
@@ -176,12 +178,14 @@ export type Database = {
           contract_end_date?: string | null
           created_at?: string | null
           email: string
+          handoff_dossier?: Json | null
           id?: string
           lead_id?: string | null
           monthly_payment?: number | null
           phone?: string | null
           plan?: string | null
           source?: string | null
+          source_lead_id?: string | null
           services?: string[] | null
           start_date?: string | null
           status?: Database["public"]["Enums"]["client_status"] | null
@@ -196,12 +200,14 @@ export type Database = {
           contract_end_date?: string | null
           created_at?: string | null
           email?: string
+          handoff_dossier?: Json | null
           id?: string
           lead_id?: string | null
           monthly_payment?: number | null
           phone?: string | null
           plan?: string | null
           source?: string | null
+          source_lead_id?: string | null
           services?: string[] | null
           start_date?: string | null
           status?: Database["public"]["Enums"]["client_status"] | null
@@ -609,60 +615,198 @@ export type Database = {
           },
         ]
       }
+      lead_attachments: {
+        Row: {
+          created_at: string
+          file_name: string
+          file_path: string
+          file_size: number | null
+          id: string
+          lead_id: string
+          mime_type: string
+          uploaded_by: string | null
+        }
+        Insert: {
+          created_at?: string
+          file_name: string
+          file_path: string
+          file_size?: number | null
+          id?: string
+          lead_id: string
+          mime_type?: string
+          uploaded_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          file_name?: string
+          file_path?: string
+          file_size?: number | null
+          id?: string
+          lead_id?: string
+          mime_type?: string
+          uploaded_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_attachments_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_attachments_uploaded_by_fkey"
+            columns: ["uploaded_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       leads: {
         Row: {
           assigned_to: string | null
           budget: Database["public"]["Enums"]["lead_budget"] | null
           business_type: string | null
           company_name: string | null
+          converted_client_id: string | null
           created_at: string | null
           email: string
           id: string
           is_deleted: boolean | null
+          meeting_at: string | null
+          meeting_notes: string | null
+          moved_to_meeting: boolean
+          moved_to_meeting_at: string | null
           name: string
           notes: string | null
+          observations: string | null
           phone: string
+          primary_offer: string | null
+          priority_tier: string | null
+          public_trigger: string | null
+          rejected_at: string | null
+          rejected_by: string | null
+          rejection_notes: string | null
+          rejection_reasons: string[] | null
+          sales_reviewed: boolean
+          sales_reviewed_at: string | null
+          scorecard_budget: number | null
+          scorecard_buyer: number | null
+          scorecard_competitive: number | null
+          scorecard_fit: number | null
+          scorecard_needs_owner_approval: boolean
+          scorecard_pain: number | null
+          scorecard_timeline: number | null
+          scorecard_total: number | null
           search_vector: unknown
           service_interest: string[] | null
           source: string | null
+          source_url: string | null
+          sql_gate_authority: boolean | null
+          sql_gate_budget: boolean | null
+          sql_gate_fit: boolean | null
+          sql_gate_pain: boolean | null
+          sql_gate_timeline: boolean | null
           status: Database["public"]["Enums"]["lead_status"]
           updated_at: string | null
+          website_url: string | null
         }
         Insert: {
           assigned_to?: string | null
           budget?: Database["public"]["Enums"]["lead_budget"] | null
           business_type?: string | null
           company_name?: string | null
+          converted_client_id?: string | null
           created_at?: string | null
           email: string
           id?: string
           is_deleted?: boolean | null
+          meeting_at?: string | null
+          meeting_notes?: string | null
+          moved_to_meeting?: boolean
+          moved_to_meeting_at?: string | null
           name: string
           notes?: string | null
+          observations?: string | null
           phone: string
+          primary_offer?: string | null
+          priority_tier?: string | null
+          public_trigger?: string | null
+          rejected_at?: string | null
+          rejected_by?: string | null
+          rejection_notes?: string | null
+          rejection_reasons?: string[] | null
+          sales_reviewed?: boolean
+          sales_reviewed_at?: string | null
+          scorecard_budget?: number | null
+          scorecard_buyer?: number | null
+          scorecard_competitive?: number | null
+          scorecard_fit?: number | null
+          scorecard_needs_owner_approval?: boolean
+          scorecard_pain?: number | null
+          scorecard_timeline?: number | null
+          scorecard_total?: number | null
           search_vector?: unknown
           service_interest?: string[] | null
           source?: string | null
+          source_url?: string | null
+          sql_gate_authority?: boolean | null
+          sql_gate_budget?: boolean | null
+          sql_gate_fit?: boolean | null
+          sql_gate_pain?: boolean | null
+          sql_gate_timeline?: boolean | null
           status?: Database["public"]["Enums"]["lead_status"]
           updated_at?: string | null
+          website_url?: string | null
         }
         Update: {
           assigned_to?: string | null
           budget?: Database["public"]["Enums"]["lead_budget"] | null
           business_type?: string | null
           company_name?: string | null
+          converted_client_id?: string | null
           created_at?: string | null
           email?: string
           id?: string
           is_deleted?: boolean | null
+          meeting_at?: string | null
+          meeting_notes?: string | null
+          moved_to_meeting?: boolean
+          moved_to_meeting_at?: string | null
           name?: string
           notes?: string | null
+          observations?: string | null
           phone?: string
+          primary_offer?: string | null
+          priority_tier?: string | null
+          public_trigger?: string | null
+          rejected_at?: string | null
+          rejected_by?: string | null
+          rejection_notes?: string | null
+          rejection_reasons?: string[] | null
+          sales_reviewed?: boolean
+          sales_reviewed_at?: string | null
+          scorecard_budget?: number | null
+          scorecard_buyer?: number | null
+          scorecard_competitive?: number | null
+          scorecard_fit?: number | null
+          scorecard_needs_owner_approval?: boolean
+          scorecard_pain?: number | null
+          scorecard_timeline?: number | null
+          scorecard_total?: number | null
           search_vector?: unknown
           service_interest?: string[] | null
           source?: string | null
+          source_url?: string | null
+          sql_gate_authority?: boolean | null
+          sql_gate_budget?: boolean | null
+          sql_gate_fit?: boolean | null
+          sql_gate_pain?: boolean | null
+          sql_gate_timeline?: boolean | null
           status?: Database["public"]["Enums"]["lead_status"]
           updated_at?: string | null
+          website_url?: string | null
         }
         Relationships: [
           {
@@ -1150,10 +1294,9 @@ export type Database = {
         | "manual_entry"
       lead_status:
         | "new_lead"
-        | "audit_booked"
-        | "audit_done"
         | "in_progress"
         | "lead_won"
+        | "rejected"
         | "lead_lost"
       task_priority: "urgent" | "high" | "medium" | "low"
       task_status: "pending" | "in_progress" | "completed" | "overdue" | "paused"
@@ -1314,10 +1457,9 @@ export const Constants = {
       ],
       lead_status: [
         "new_lead",
-        "audit_booked",
-        "audit_done",
         "in_progress",
         "lead_won",
+        "rejected",
         "lead_lost",
       ],
       task_priority: ["urgent", "high", "medium", "low"],

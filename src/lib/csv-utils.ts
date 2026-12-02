@@ -1,26 +1,142 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { CustomFieldDef } from "@/hooks/useCustomFields";
 import { isMissingRelationError } from "@/lib/supabase-errors";
+import { isValidPriorityTier, type PriorityTier } from "@/lib/lead-config";
 
-const CSV_HEADERS = [
-  "name",
-  "email",
-  "phone",
-  "company_name",
-  "status",
-  "notes",
+export const CRM_IMPORT_FIELDS = [
+  { key: "name", label: "Name (Contact / Decision Maker)", required: true },
+  { key: "email", label: "Email", required: true },
+  { key: "phone", label: "Phone / WhatsApp", required: true },
+  { key: "company_name", label: "Company / Business Name", required: false },
+  { key: "status", label: "Status", required: false },
+  { key: "priority_tier", label: "Priority Tier (A1–C3)", required: false },
+  { key: "website_url", label: "Website URL / Domain", required: false },
+  { key: "source_url", label: "Source URL", required: false },
+  { key: "primary_offer", label: "Primary Offer", required: false },
+  { key: "public_trigger", label: "Public Trigger", required: false },
+  { key: "observations", label: "Observations / Pain Points", required: false },
+  { key: "notes", label: "Notes", required: false },
 ] as const;
 
+const CSV_HEADERS = CRM_IMPORT_FIELDS.map((f) => f.key);
 const REQUIRED_FIELDS = ["name", "email", "phone"] as const;
 
-const STATUS_MAP: Record<string, string> = {
-  "new_lead": "new_lead", "new lead": "new_lead",
-  "audit_booked": "audit_booked", "free audit booked": "audit_booked", "audit booked": "audit_booked",
-  "audit_done": "audit_done", "audit done": "audit_done",
-  "in_progress": "in_progress", "in progress": "in_progress",
-  "lead_won": "lead_won", "lead won": "lead_won",
-  "lead_lost": "lead_lost", "lead lost": "lead_lost",
+const HEADER_ALIASES: Record<string, string> = {
+  // name
+  name: "name",
+  full_name: "name",
+  contact_name: "name",
+  decision_maker: "name",
+  // email
+  email: "email",
+  email_address: "email",
+  business_email: "email",
+  // phone
+  phone: "phone",
+  phone_number: "phone",
+  mobile: "phone",
+  whatsapp: "phone",
+  phone_wa: "phone",
+  // company_name
+  company_name: "company_name",
+  company: "company_name",
+  business_name: "company_name",
+  account_name: "company_name",
+  // status
+  status: "status",
+  mql_status: "status",
+  gate_status: "status",
+  stage: "status",
+  // priority_tier
+  priority_tier: "priority_tier",
+  priority: "priority_tier",
+  segment: "priority_tier",
+  segment_abc: "priority_tier",
+  outreach_tier: "priority_tier",
+  // website_url
+  website_url: "website_url",
+  website: "website_url",
+  domain: "website_url",
+  url: "website_url",
+  // source_url
+  source_url: "source_url",
+  source_link: "source_url",
+  // primary_offer
+  primary_offer: "primary_offer",
+  recommended_offer: "primary_offer",
+  primary_service_package: "primary_offer",
+  offer: "primary_offer",
+  // public_trigger
+  public_trigger: "public_trigger",
+  trigger: "public_trigger",
+  intent_tag: "public_trigger",
+  // observations
+  observations: "observations",
+  revenue_pain_point: "observations",
+  pain_point: "observations",
+  live_verified_audit_findings: "observations",
+  // notes
+  notes: "notes",
+  outreach_hook_copy: "notes",
+  // common custom fields
+  source: "source",
+  lead_source: "source",
+  sourcing_registry: "source",
+  business_type: "business_type",
+  sector: "business_type",
+  service_interest: "service_interest",
 };
+
+const STATUS_MAP: Record<string, string> = {
+  "new_lead": "new_lead", "new lead": "new_lead", "approved_active": "new_lead", "pending_review": "new_lead", "gate_4_passed_ready_mql": "new_lead",
+  "in_progress": "in_progress", "in progress": "in_progress", "nurture_c": "in_progress",
+  "lead_won": "lead_won", "lead won": "lead_won", "won": "lead_won",
+  "rejected": "rejected", "rejected leads": "rejected", "rejected_leads": "rejected",
+  "lead_lost": "lead_lost", "lead lost": "lead_lost", "lost": "lead_lost",
+};
+
+function normalizeHeaderKey(header: string): string {
+  return header
+    .toLowerCase()
+    .trim()
+    .replace(/\(.*?\)/g, "")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+export function normalizePriorityTier(raw: string | undefined | null): PriorityTier | null {
+  if (!raw?.trim()) return null;
+  const cleaned = raw.trim().toUpperCase();
+  if (isValidPriorityTier(cleaned)) return cleaned;
+
+  // Match e.g. "A-95", "B-27", "C-6", "Segment A (Whale Retainer)", "A", "B", "C"
+  const letterMatch = cleaned.match(/\b([ABC])(?:[\s\-_]*([123]))?\b/) || cleaned.match(/^([ABC])-\d+/);
+  if (letterMatch) {
+    const letter = letterMatch[1];
+    const num = letterMatch[2] || "1";
+    const candidate = `${letter}${num}`;
+    if (isValidPriorityTier(candidate)) return candidate;
+  }
+  return null;
+}
+
+export function suggestColumnMapping(headers: string[], customFieldKeys: string[] = []): Record<string, string> {
+  const mapping: Record<string, string> = {};
+  const usedTargets = new Set<string>();
+  const customSet = new Set(customFieldKeys.map((k) => k.toLowerCase()));
+
+  for (const h of headers) {
+    const norm = normalizeHeaderKey(h);
+    const candidate = HEADER_ALIASES[norm] || (customSet.has(norm) ? norm : "");
+    if (candidate && !usedTargets.has(candidate)) {
+      mapping[h] = candidate;
+      usedTargets.add(candidate);
+    } else {
+      mapping[h] = "ignore";
+    }
+  }
+  return mapping;
+}
 
 function mapEnum(value: string | undefined, map: Record<string, string>): string | null {
   if (!value?.trim()) return null;
@@ -34,7 +150,7 @@ function escapeCsvField(value: string): string {
   return value;
 }
 
-function parseCsvLine(line: string): string[] {
+export function parseCsvLine(line: string): string[] {
   const fields: string[] = [];
   let current = "";
   let inQuotes = false;
@@ -63,6 +179,29 @@ function parseCsvLine(line: string): string[] {
   }
   fields.push(current.trim());
   return fields;
+}
+
+export async function previewCsvHeaders(file: File): Promise<{
+  headers: string[];
+  rowCount: number;
+  suggestedMapping: Record<string, string>;
+}> {
+  const text = await file.text();
+  const lines = text.split(/\r?\n/).filter((l) => l.trim());
+  if (lines.length === 0) {
+    return { headers: [], rowCount: 0, suggestedMapping: {} };
+  }
+  const headers = parseCsvLine(lines[0]);
+  const { data: defs } = await supabase
+    .from("custom_field_definitions")
+    .select("field_key")
+    .eq("entity_type", "lead");
+  const customKeys = (defs || []).map((d) => d.field_key);
+  return {
+    headers,
+    rowCount: Math.max(0, lines.length - 1),
+    suggestedMapping: suggestColumnMapping(headers, customKeys),
+  };
 }
 
 function uniqueFieldKeys(headers: string[]) {
@@ -141,7 +280,10 @@ export interface ImportResult {
   errors: { row: number; message: string }[];
 }
 
-export async function importLeadsCsv(file: File): Promise<ImportResult> {
+export async function importLeadsCsv(
+  file: File,
+  customColumnMapping?: Record<string, string>
+): Promise<ImportResult> {
   const text = await file.text();
   const lines = text.split(/\r?\n/).filter((l) => l.trim());
 
@@ -149,46 +291,47 @@ export async function importLeadsCsv(file: File): Promise<ImportResult> {
     return { success: 0, errors: [{ row: 0, message: "CSV file is empty or has no data rows" }] };
   }
 
-  const headers = parseCsvLine(lines[0]).map((h) => h.toLowerCase().trim());
-  const missingRequired = REQUIRED_FIELDS.filter((f) => !headers.includes(f));
+  const rawHeaders = parseCsvLine(lines[0]);
+
+  const { data: defs, error: defsError } = await supabase
+    .from("custom_field_definitions")
+    .select("id, field_key")
+    .eq("entity_type", "lead");
+  if (defsError && !isMissingRelationError(defsError, "custom_field_definitions")) {
+    throw defsError;
+  }
+
+  const customFieldMap: Record<string, string> = {};
+  for (const def of defs || []) {
+    customFieldMap[def.field_key] = def.id;
+  }
+
+  const resolvedMapping =
+    customColumnMapping || suggestColumnMapping(rawHeaders, Object.keys(customFieldMap));
+
+  const mappedTargets = new Set(Object.values(resolvedMapping).filter((v) => v && v !== "ignore"));
+  const missingRequired = REQUIRED_FIELDS.filter((f) => !mappedTargets.has(f));
   if (missingRequired.length > 0) {
     return {
       success: 0,
-      errors: [{ row: 0, message: `Missing required columns: ${missingRequired.join(", ")}` }],
+      errors: [{ row: 0, message: `Missing required mapped columns: ${missingRequired.join(", ")}` }],
     };
-  }
-
-  // Detect custom field columns (not in base headers)
-  const baseHeaderSet = new Set<string>([...CSV_HEADERS]);
-  const customHeaders = headers.filter((h) => !baseHeaderSet.has(h));
-
-  // Fetch custom field definitions for mapping
-  let customFieldMap: Record<string, string> = {}; // field_key -> def id
-  if (customHeaders.length > 0) {
-    const { data: defs, error } = await supabase
-      .from("custom_field_definitions")
-      .select("id, field_key")
-      .eq("entity_type", "lead")
-      .in("field_key", customHeaders);
-    if (error && !isMissingRelationError(error, "custom_field_definitions")) {
-      throw error;
-    }
-    for (const def of defs || []) {
-      customFieldMap[def.field_key] = def.id;
-    }
   }
 
   const result: ImportResult = { success: 0, errors: [] };
   const validLeads: Record<string, any>[] = [];
-  const customValuesPerLead: Record<string, string>[][] = [];
+  const customValuesPerLead: { defId: string; value: string }[][] = [];
   const seenEmails = new Set<string>();
   const seenPhones = new Set<string>();
 
   for (let i = 1; i < lines.length; i++) {
     const values = parseCsvLine(lines[i]);
     const row: Record<string, string> = {};
-    headers.forEach((h, idx) => {
-      row[h] = values[idx] || "";
+    rawHeaders.forEach((rawH, idx) => {
+      const target = resolvedMapping[rawH];
+      if (target && target !== "ignore") {
+        row[target] = values[idx] || "";
+      }
     });
 
     const rowErrors: string[] = [];
@@ -196,11 +339,11 @@ export async function importLeadsCsv(file: File): Promise<ImportResult> {
     if (!row.email?.trim()) rowErrors.push("email is required");
     if (!row.phone?.trim()) rowErrors.push("phone is required");
 
-    const normalizedEmail = row.email.trim().toLowerCase();
-    const normalizedPhone = row.phone.trim();
+    const normalizedEmail = (row.email || "").trim().toLowerCase();
+    const normalizedPhone = (row.phone || "").trim();
 
-    if (seenEmails.has(normalizedEmail)) rowErrors.push("duplicate email in CSV");
-    if (seenPhones.has(normalizedPhone)) rowErrors.push("duplicate phone in CSV");
+    if (normalizedEmail && seenEmails.has(normalizedEmail)) rowErrors.push("duplicate email in CSV");
+    if (normalizedPhone && seenPhones.has(normalizedPhone)) rowErrors.push("duplicate phone in CSV");
 
     if (rowErrors.length > 0) {
       result.errors.push({ row: i + 1, message: rowErrors.join("; ") });
@@ -210,21 +353,27 @@ export async function importLeadsCsv(file: File): Promise<ImportResult> {
     seenEmails.add(normalizedEmail);
     seenPhones.add(normalizedPhone);
 
+    const priority_tier = normalizePriorityTier(row.priority_tier);
+
     validLeads.push({
       name: row.name.trim(),
       email: normalizedEmail,
       phone: normalizedPhone,
       company_name: row.company_name?.trim() || null,
       status: mapEnum(row.status, STATUS_MAP) || "new_lead",
+      priority_tier,
+      website_url: row.website_url?.trim() || null,
+      source_url: row.source_url?.trim() || null,
+      primary_offer: row.primary_offer?.trim() || null,
+      public_trigger: row.public_trigger?.trim() || null,
+      observations: row.observations?.trim() || null,
       notes: row.notes?.trim() || null,
     });
 
-    // Collect custom field values for this row
-    const cfValues: Record<string, string>[] = [];
-    for (const h of customHeaders) {
-      const defId = customFieldMap[h];
-      if (defId && row[h]?.trim()) {
-        cfValues.push({ defId, value: row[h].trim() });
+    const cfValues: { defId: string; value: string }[] = [];
+    for (const [fieldKey, defId] of Object.entries(customFieldMap)) {
+      if (row[fieldKey]?.trim()) {
+        cfValues.push({ defId, value: row[fieldKey].trim() });
       }
     }
     customValuesPerLead.push(cfValues);
@@ -261,7 +410,7 @@ export async function importLeadsCsv(file: File): Promise<ImportResult> {
   }
 
   const filteredLeads: Record<string, any>[] = [];
-  const filteredCustomValues: Record<string, string>[][] = [];
+  const filteredCustomValues: { defId: string; value: string }[][] = [];
 
   validLeads.forEach((lead, index) => {
     const duplicateReasons: string[] = [];
@@ -304,7 +453,6 @@ export async function importLeadsCsv(file: File): Promise<ImportResult> {
     } else {
       result.success += chunk.length;
 
-      // Insert custom field values for inserted leads
       if (inserted) {
         const cfInserts: any[] = [];
         for (let j = 0; j < inserted.length; j++) {
@@ -333,7 +481,6 @@ export async function importLeadsCsv(file: File): Promise<ImportResult> {
 }
 
 export async function downloadCsvTemplate() {
-  // Fetch custom field definitions for leads dynamically
   const { data: customDefs, error } = await supabase
     .from("custom_field_definitions")
     .select("field_key")
@@ -351,6 +498,12 @@ export async function downloadCsvTemplate() {
     phone: "+1234567890",
     company_name: "Acme Corp",
     status: "new_lead",
+    priority_tier: "A1",
+    website_url: "https://example.com",
+    source_url: "https://example.com/contact",
+    primary_offer: "SV-01",
+    public_trigger: "New branch launch",
+    observations: "Slow mobile site; missing direct CTA",
     notes: "Initial contact",
   };
   const sampleRow = allHeaders.map((header) => sampleValues[header] ?? getCustomFieldSampleValue(header));

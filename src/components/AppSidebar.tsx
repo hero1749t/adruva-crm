@@ -3,7 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import {
   LayoutDashboard, Users, UserCheck, ClipboardList, Calendar,
   UsersRound, Settings, ScrollText, ChevronLeft, ChevronRight,
-  CreditCard, BarChart3, Zap, Layers, UserCog, X,
+  CreditCard, BarChart3, Zap, Layers, UserCog, X, CalendarCheck, UserX,
 } from "lucide-react";
 import { useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
@@ -23,12 +23,14 @@ type NavItem = {
 const navItems: NavItem[] = [
   { icon: LayoutDashboard, label: "Dashboard", path: "/dashboard" },
   { icon: Users, label: "Leads", path: "/leads", resource: "leads" },
+  { icon: CalendarCheck, label: "Meeting", path: "/meetings", resource: "meetings" },
   { icon: UserCheck, label: "Clients", path: "/clients", resource: "clients" },
   { icon: ClipboardList, label: "Tasks", path: "/tasks", resource: "tasks" },
   { icon: Calendar, label: "Calendar", path: "/calendar" },
   { icon: CreditCard, label: "Payments", path: "/payments", roles: ["owner", "admin"], resource: "payments" },
   { icon: BarChart3, label: "Reports", path: "/reports", roles: ["owner", "admin"], resource: "reports" },
   { icon: UsersRound, label: "Team", path: "/team", roles: ["owner", "admin"], resource: "team" },
+  { icon: UserX, label: "Rejected Leads", path: "/rejected-leads", resource: "rejectedLeads" },
   { icon: Layers, label: "Custom Fields", path: "/custom-fields", roles: ["owner", "admin"], resource: "customFields", dividerBefore: true },
   { icon: Zap, label: "Integrations", path: "/integrations", roles: ["owner"], resource: "integrations" },
   { icon: Settings, label: "Settings", path: "/settings", roles: ["owner"], resource: "settings" },

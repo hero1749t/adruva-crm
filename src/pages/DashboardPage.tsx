@@ -242,8 +242,8 @@ const DashboardPage = () => {
 
   // Funnel data (using user's leads)
   const statusLabels: Record<string, string> = {
-    new_lead: "New Lead", audit_booked: "Audit Booked", audit_done: "Audit Done",
-    in_progress: "In Progress", lead_won: "Lead Won", lead_lost: "Lead Lost",
+    new_lead: "New Lead",
+    in_progress: "In Progress", lead_won: "Lead Won", rejected: "Rejected Leads", lead_lost: "Lead Lost",
   };
   const funnelData = Object.entries(statusLabels).map(([key, name]) => ({
     name,
@@ -251,8 +251,8 @@ const DashboardPage = () => {
     status: key,
   }));
 
-  const funnelStages = ["new_lead", "audit_booked", "audit_done", "in_progress", "lead_won"];
-  const funnelStageLabels = ["New Lead", "Audit Booked", "Audit Done", "In Progress", "Won"];
+  const funnelStages = ["new_lead", "in_progress", "lead_won"];
+  const funnelStageLabels = ["New Lead", "In Progress", "Won"];
   const conversionFunnelData = funnelStages.map((stage, i) => {
     const reachedCount = myLeads.filter((l) => {
       const idx = funnelStages.indexOf(l.status as string);

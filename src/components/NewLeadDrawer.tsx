@@ -20,6 +20,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
+import { PRIORITY_TIER_OPTIONS } from "@/lib/lead-config";
 
 const phoneRegex = /^[+]?[\d\s\-()]{7,15}$/;
 
@@ -28,6 +29,7 @@ const leadSchema = z.object({
   email: z.string().trim().email("Invalid email").max(255, "Max 255 characters"),
   phone: z.string().trim().min(1, "Phone is required").regex(phoneRegex, "Invalid phone number"),
   company_name: z.string().trim().max(100, "Max 100 characters").optional().or(z.literal("")),
+  priority_tier: z.string().optional().or(z.literal("")),
   assigned_to: z.string().optional().or(z.literal("")),
   notes: z.string().trim().max(1000, "Max 1000 characters").optional().or(z.literal("")),
 });
@@ -62,7 +64,7 @@ const NewLeadDrawer = ({ open, onOpenChange }: NewLeadDrawerProps) => {
     resolver: zodResolver(leadSchema),
     defaultValues: {
       name: "", email: "", phone: "", company_name: "",
-      assigned_to: "", notes: "",
+      priority_tier: "", assigned_to: "", notes: "",
     },
   });
 
@@ -90,6 +92,7 @@ const NewLeadDrawer = ({ open, onOpenChange }: NewLeadDrawerProps) => {
         email: values.email.trim(),
         phone: values.phone.trim(),
         company_name: values.company_name?.trim() || null,
+        priority_tier: values.priority_tier || null,
         assigned_to: values.assigned_to || null,
         notes: values.notes?.trim() || null,
       } as any).select("id").single();
@@ -223,6 +226,22 @@ const NewLeadDrawer = ({ open, onOpenChange }: NewLeadDrawerProps) => {
               maxLength={100}
             />
             {errors.company_name && <p className="text-xs text-destructive">{errors.company_name.message}</p>}
+          </div>
+
+          {/* Priority Tier */}
+          <div className="space-y-1.5">
+            <FieldLabel label="Priority Tier" />
+            <Select value={watch("priority_tier") || "none"} onValueChange={(v) => setValue("priority_tier", v === "none" ? "" : v)}>
+              <SelectTrigger className="border-border bg-muted/30">
+                <SelectValue placeholder="Select Priority Tier" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Unset</SelectItem>
+                {PRIORITY_TIER_OPTIONS.map((t) => (
+                  <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           {/* Assign To */}

@@ -15,6 +15,8 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { logActivity } from "@/hooks/useActivityLog";
 import { sendStatusEmail } from "@/lib/send-status-email";
+import { RejectLeadDialog, rejectLeadsWithCriteria } from "./RejectLeadDialog";
+import type { RejectionCriterionKey } from "@/lib/lead-config";
 import KanbanColumn from "./KanbanColumn";
 import KanbanCard from "./KanbanCard";
 
@@ -25,20 +27,6 @@ const COLUMNS = [
     color: "border-muted-foreground/30",
     bgTint: "bg-surface/50",
     countColor: "bg-muted text-muted-foreground",
-  },
-  {
-    id: "audit_booked",
-    label: "Audit Booked",
-    color: "border-primary/40",
-    bgTint: "bg-primary/[0.03]",
-    countColor: "bg-primary/15 text-primary",
-  },
-  {
-    id: "audit_done",
-    label: "Audit Done",
-    color: "border-accent/40",
-    bgTint: "bg-accent/[0.03]",
-    countColor: "bg-accent/15 text-accent",
   },
   {
     id: "in_progress",
@@ -53,6 +41,13 @@ const COLUMNS = [
     color: "border-success",
     bgTint: "bg-success/[0.06]",
     countColor: "bg-success/20 text-success",
+  },
+  {
+    id: "rejected",
+    label: "Rejected Leads",
+    color: "border-orange-500/40",
+    bgTint: "bg-orange-500/[0.04]",
+    countColor: "bg-orange-500/20 text-orange-400",
   },
   {
     id: "lead_lost",
@@ -90,6 +85,8 @@ interface Props {
 
 export default function LeadsKanbanView({ leads, isLoading }: Props) {
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [pendingReject, setPendingReject] = useState<Lead | null>(null);
+  const [rejecting, setRejecting] = useState(false);
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { profile } = useAuth();
@@ -123,6 +120,11 @@ export default function LeadsKanbanView({ leads, isLoading }: Props) {
     if (!lead || lead.status === newStatus) return;
 
     if (!COLUMNS.some((c) => c.id === newStatus)) return;
+
+    if (newStatus === "rejected") {
+      setPendingReject(lead);
+      return;
+    }
 
     const oldStatus = lead.status;
     await supabase.from("leads").update({ status: newStatus as any }).eq("id", leadId);
@@ -176,6 +178,39 @@ export default function LeadsKanbanView({ leads, isLoading }: Props) {
       }}>
         {activeLead ? <KanbanCard lead={activeLead} isDragging /> : null}
       </DragOverlay>
+      <RejectLeadDialog
+        open={!!pendingReject}
+        onOpenChange={(open) => {
+          if (!open) setPendingReject(null);
+        }}
+        leadName={pendingReject?.name || ""}
+        isPending={rejecting}
+        onConfirm={async (reasons: RejectionCriterionKey[], notes: string) => {
+          if (!pendingReject) return;
+          setRejecting(true);
+          try {
+            await rejectLeadsWithCriteria({
+              leadsInfo: [{
+                id: pendingReject.id,
+                name: pendingReject.name,
+                status: pendingReject.status,
+                assigned_to: pendingReject.assigned_to,
+              }],
+              reasons,
+              notes,
+              userId: profile?.id,
+            });
+            invalidateLeadRelatedQueries(queryClient);
+            queryClient.invalidateQueries({ queryKey: ["rejected-leads"] });
+            toast({ title: `${pendingReject.name} → Rejected Leads` });
+            setPendingReject(null);
+          } catch (err: any) {
+            toast({ title: "Reject failed", description: err.message, variant: "destructive" });
+          } finally {
+            setRejecting(false);
+          }
+        }}
+      />
     </DndContext>
   );
 }

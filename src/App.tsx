@@ -11,6 +11,8 @@ import LoginPage from "@/pages/LoginPage";
 import DashboardPage from "@/pages/DashboardPage";
 import LeadsPage from "@/pages/LeadsPage";
 import LeadDetailPage from "@/pages/LeadDetailPage";
+import MeetingsPage from "@/pages/MeetingsPage";
+import RejectedLeadsPage from "@/pages/RejectedLeadsPage";
 import ClientsPage from "@/pages/ClientsPage";
 import ClientDetailPage from "@/pages/ClientDetailPage";
 import TasksPage from "@/pages/TasksPage";
@@ -43,6 +45,7 @@ const App = () => (
                 <Route path="dashboard" element={<DashboardPage />} />
                 <Route path="leads" element={<LeadsPage />} />
                 <Route path="leads/:id" element={<LeadDetailPage />} />
+                <Route path="meetings" element={<ProtectedRoute resource="meetings" routeName="Meeting"><MeetingsPage /></ProtectedRoute>} />
                 <Route path="clients" element={<ClientsPage />} />
                 <Route path="clients/:id" element={<ClientDetailPage />} />
                 <Route path="tasks" element={<TasksPage />} />
@@ -50,6 +53,7 @@ const App = () => (
                 <Route path="payments" element={<ProtectedRoute allowedRoles={["owner", "admin"]} resource="payments" routeName="Payments"><PaymentsPage /></ProtectedRoute>} />
                 <Route path="integrations" element={<ProtectedRoute allowedRoles={["owner"]} resource="integrations" routeName="Integrations"><IntegrationsPage /></ProtectedRoute>} />
                 <Route path="team" element={<ProtectedRoute allowedRoles={["owner", "admin"]} resource="team" routeName="Team"><TeamPage /></ProtectedRoute>} />
+                <Route path="rejected-leads" element={<ProtectedRoute resource="rejectedLeads" routeName="Rejected Leads"><RejectedLeadsPage /></ProtectedRoute>} />
                 <Route path="settings" element={<ProtectedRoute allowedRoles={["owner"]} resource="settings" routeName="Settings"><SettingsPage /></ProtectedRoute>} />
                 <Route path="reports" element={<ProtectedRoute allowedRoles={["owner", "admin"]} resource="reports" routeName="Reports"><ReportsPage /></ProtectedRoute>} />
                 <Route path="custom-fields" element={<ProtectedRoute allowedRoles={["owner", "admin"]} resource="customFields" routeName="Custom Fields"><CustomFieldsPage /></ProtectedRoute>} />

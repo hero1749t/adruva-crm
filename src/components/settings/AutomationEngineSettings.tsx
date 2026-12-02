@@ -35,10 +35,9 @@ const ACTION_TYPES = [
 
 const LEAD_STATUSES = [
   { value: "new_lead", label: "New Lead" },
-  { value: "audit_booked", label: "Audit Booked" },
-  { value: "audit_done", label: "Audit Done" },
   { value: "in_progress", label: "In Progress" },
   { value: "lead_won", label: "Lead Won" },
+  { value: "rejected", label: "Rejected Leads" },
   { value: "lead_lost", label: "Lead Lost" },
 ];
 

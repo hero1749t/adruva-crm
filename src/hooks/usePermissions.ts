@@ -25,6 +25,8 @@ export interface ResourcePermissions {
 export interface RolePermissions {
   // CRM Core
   leads: ResourcePermissions;
+  meetings: ResourcePermissions;
+  rejectedLeads: ResourcePermissions;
   clients: ResourcePermissions;
   tasks: ResourcePermissions;
   // Finance
@@ -90,6 +92,8 @@ const createDefaultResource = (access: AccessLevel = "none"): ResourcePermission
 
 export const DEFAULT_PERMISSIONS: RolePermissions = {
   leads: createDefaultResource("view"),
+  meetings: createDefaultResource("view"),
+  rejectedLeads: createDefaultResource("view"),
   clients: createDefaultResource("view"),
   tasks: createDefaultResource("view"),
   invoices: createDefaultResource("none"),
@@ -109,6 +113,8 @@ export const DEFAULT_PERMISSIONS: RolePermissions = {
 // ─── Owner full permissions ───────────────────────────────────────────────────
 export const OWNER_PERMISSIONS: RolePermissions = {
   leads: createDefaultResource("full"),
+  meetings: createDefaultResource("full"),
+  rejectedLeads: createDefaultResource("full"),
   clients: createDefaultResource("full"),
   tasks: createDefaultResource("full"),
   invoices: createDefaultResource("full"),
@@ -133,6 +139,8 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
     color: "#3b82f6",
     permissions: {
       leads: createDefaultResource("full"),
+      meetings: createDefaultResource("full"),
+      rejectedLeads: createDefaultResource("edit"),
       clients: createDefaultResource("view"),
       tasks: createDefaultResource("edit"),
       invoices: createDefaultResource("view"),
@@ -155,6 +163,8 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
     color: "#8b5cf6",
     permissions: {
       leads: createDefaultResource("full"),
+      meetings: createDefaultResource("full"),
+      rejectedLeads: createDefaultResource("full"),
       clients: createDefaultResource("full"),
       tasks: createDefaultResource("full"),
       invoices: createDefaultResource("edit"),
@@ -177,6 +187,8 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
     color: "#f59e0b",
     permissions: {
       leads: createDefaultResource("view"),
+      meetings: createDefaultResource("edit"),
+      rejectedLeads: createDefaultResource("view"),
       clients: createDefaultResource("edit"),
       tasks: createDefaultResource("full"),
       invoices: createDefaultResource("view"),
@@ -199,6 +211,8 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
     color: "#10b981",
     permissions: {
       leads: createDefaultResource("view"),
+      meetings: createDefaultResource("view"),
+      rejectedLeads: createDefaultResource("view"),
       clients: createDefaultResource("view"),
       tasks: createDefaultResource("edit"),
       invoices: createDefaultResource("none"),
@@ -221,6 +235,8 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
     color: "#ec4899",
     permissions: {
       leads: createDefaultResource("view"),
+      meetings: createDefaultResource("view"),
+      rejectedLeads: createDefaultResource("view"),
       clients: createDefaultResource("view"),
       tasks: createDefaultResource("edit"),
       invoices: createDefaultResource("none"),
@@ -243,6 +259,8 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
     color: "#06b6d4",
     permissions: {
       leads: createDefaultResource("view"),
+      meetings: createDefaultResource("view"),
+      rejectedLeads: createDefaultResource("view"),
       clients: createDefaultResource("view"),
       tasks: createDefaultResource("edit"),
       invoices: createDefaultResource("none"),
@@ -265,6 +283,8 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
     color: "#22c55e",
     permissions: {
       leads: createDefaultResource("view"),
+      meetings: createDefaultResource("view"),
+      rejectedLeads: createDefaultResource("view"),
       clients: createDefaultResource("view"),
       tasks: createDefaultResource("view"),
       invoices: createDefaultResource("full"),
@@ -287,6 +307,8 @@ export const ROLE_PRESETS: Record<string, { label: string; description: string; 
     color: "#6b7280",
     permissions: {
       leads: createDefaultResource("view"),
+      meetings: createDefaultResource("view"),
+      rejectedLeads: createDefaultResource("view"),
       clients: createDefaultResource("view"),
       tasks: createDefaultResource("view"),
       invoices: createDefaultResource("view"),
@@ -313,6 +335,8 @@ export const RESOURCE_GROUPS = [
     icon: "👤",
     resources: [
       { key: "leads", label: "Leads", icon: "👤", description: "Prospect management" },
+      { key: "meetings", label: "Meeting", icon: "📅", description: "Won leads & meeting PDFs" },
+      { key: "rejectedLeads", label: "Rejected Leads", icon: "🚫", description: "5-point rejected leads & restore" },
       { key: "clients", label: "Clients", icon: "🏢", description: "Client accounts" },
       { key: "tasks", label: "Tasks", icon: "✅", description: "Task management" },
     ],
@@ -383,7 +407,13 @@ export function useCustomRoles() {
         const perms = role.permissions as any;
         // Check if already in new format
         if (perms?.leads?.access) {
-          return role as unknown as CustomRole;
+          const normalized = {
+            ...DEFAULT_PERMISSIONS,
+            ...perms,
+            meetings: perms.meetings || perms.leads,
+            rejectedLeads: perms.rejectedLeads || perms.leads,
+          };
+          return { ...role, permissions: normalized as RolePermissions } as CustomRole;
         }
         // Migrate old format
         const migrated: Partial<RolePermissions> = {};
@@ -428,7 +458,7 @@ export function usePermissions() {
     
     // Admin fallback for certain resources
     if (isAdmin) {
-      const adminResources = ["leads", "clients", "tasks", "reports", "team"];
+      const adminResources = ["leads", "meetings", "rejectedLeads", "clients", "tasks", "reports", "team"];
       if (adminResources.includes(resource)) {
         return action !== "delete" || resource === "tasks";
       }
@@ -470,7 +500,7 @@ export function usePermissions() {
   const getAccessLevel = (resource: keyof RolePermissions): AccessLevel => {
     if (isOwner) return "full";
     if (isAdmin) {
-      const adminFullResources = ["leads", "clients", "tasks"];
+      const adminFullResources = ["leads", "meetings", "rejectedLeads", "clients", "tasks"];
       if (adminFullResources.includes(resource)) return "edit";
     }
     return permissions[resource]?.access || "none";

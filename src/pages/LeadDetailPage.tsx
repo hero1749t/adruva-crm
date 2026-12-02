@@ -10,9 +10,12 @@ import { executeAutomationRules } from "@/lib/automation-engine";
 import { sendStatusEmail } from "@/lib/send-status-email";
 import { CommunicationLog } from "@/components/CommunicationLog";
 import { CustomFieldsSection } from "@/components/CustomFieldsSection";
+import { LeadPdfAttachments } from "@/components/leads/LeadPdfAttachments";
+import { PriorityTierChangeDialog, updateLeadPriorityWithReason } from "@/components/leads/PriorityTierChangeDialog";
+import { RejectLeadDialog, rejectLeadsWithCriteria } from "@/components/leads/RejectLeadDialog";
 import {
   ArrowLeft, Phone, Mail, Building2, Globe, StickyNote,
-  Check, X, Pencil, MessageSquare, Calendar, FileText, Send, Loader2, Trash2,
+  Check, X, Pencil, MessageSquare, Calendar, FileText, Send, Loader2, Trash2, CalendarCheck, Link2, Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,18 +28,16 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import type { Database } from "@/integrations/supabase/types";
-
-type LeadStatus = Database["public"]["Enums"]["lead_status"];
-
-const statusConfig: Record<LeadStatus, { label: string; color: string }> = {
-  new_lead: { label: "New Lead", color: "bg-muted text-muted-foreground" },
-  audit_booked: { label: "Audit Booked", color: "bg-primary/20 text-primary" },
-  audit_done: { label: "Audit Done", color: "bg-accent/20 text-accent" },
-  in_progress: { label: "In Progress", color: "bg-warning/20 text-warning" },
-  lead_won: { label: "Lead Won", color: "bg-success/20 text-success" },
-  lead_lost: { label: "Lead Lost", color: "bg-destructive/20 text-destructive" },
-};
+import {
+  LEAD_STATUS_CONFIG,
+  PRIMARY_OFFER_OPTIONS,
+  PRIORITY_TIER_MAP,
+  PRIORITY_TIER_OPTIONS,
+  getLeadStatusConfig,
+  type PriorityTier,
+  type RejectionCriterionKey,
+} from "@/lib/lead-config";
+import { cn } from "@/lib/utils";
 
 const activityTypeIcons: Record<string, typeof MessageSquare> = {
   note: StickyNote,
@@ -50,6 +51,7 @@ function invalidateLeadRelatedQueries(queryClient: ReturnType<typeof useQueryCli
   queryClient.invalidateQueries({ queryKey: ["lead"] });
   queryClient.invalidateQueries({ queryKey: ["leads"] });
   queryClient.invalidateQueries({ queryKey: ["leads-kanban"] });
+  queryClient.invalidateQueries({ queryKey: ["meetings"] });
   queryClient.invalidateQueries({ queryKey: ["clients"] });
   queryClient.invalidateQueries({ queryKey: ["tasks"] });
   queryClient.invalidateQueries({ queryKey: ["leads-dashboard"] });
@@ -66,6 +68,8 @@ const LeadDetailPage = () => {
   const isOwnerOrAdmin = profile?.role === "owner" || profile?.role === "admin";
   const isOwner = profile?.role === "owner";
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [pendingTier, setPendingTier] = useState<PriorityTier | null>(null);
+  const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
 
   // Inline edit state
   const [editingField, setEditingField] = useState<string | null>(null);
@@ -208,6 +212,51 @@ const LeadDetailPage = () => {
     },
   });
 
+  const priorityMutation = useMutation({
+    mutationFn: async (reason: string) => {
+      if (!lead || !pendingTier) return;
+      await updateLeadPriorityWithReason({
+        leadId: lead.id,
+        leadName: lead.name,
+        fromTier: lead.priority_tier,
+        toTier: pendingTier,
+        reason,
+        userId: profile?.id,
+      });
+    },
+    onSuccess: () => {
+      invalidateLeadRelatedQueries(queryClient);
+      queryClient.invalidateQueries({ queryKey: ["lead-activities", id] });
+      toast({ title: "Priority tier updated" });
+      setPendingTier(null);
+    },
+    onError: (err: Error) => {
+      toast({ title: "Priority update failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const rejectMutation = useMutation({
+    mutationFn: async ({ reasons, notes }: { reasons: RejectionCriterionKey[]; notes: string }) => {
+      if (!lead) return;
+      await rejectLeadsWithCriteria({
+        leadsInfo: [{ id: lead.id, name: lead.name, status: lead.status, assigned_to: lead.assigned_to }],
+        reasons,
+        notes,
+        userId: profile?.id,
+      });
+    },
+    onSuccess: () => {
+      invalidateLeadRelatedQueries(queryClient);
+      queryClient.invalidateQueries({ queryKey: ["lead-activities", id] });
+      queryClient.invalidateQueries({ queryKey: ["rejected-leads"] });
+      toast({ title: "Lead marked as Rejected" });
+      setRejectDialogOpen(false);
+    },
+    onError: (err: Error) => {
+      toast({ title: "Reject failed", description: err.message, variant: "destructive" });
+    },
+  });
+
   const deleteLead = useMutation({
     mutationFn: async () => {
       const { error } = await supabase.from("leads").update({ is_deleted: true }).eq("id", id!);
@@ -274,7 +323,10 @@ const LeadDetailPage = () => {
   }
 
   const assignedProfile = (lead as any).profiles;
-  const statusConf = statusConfig[lead.status];
+  const statusConf = getLeadStatusConfig(lead.status);
+  const priorityConf = lead.priority_tier && lead.priority_tier in PRIORITY_TIER_MAP
+    ? PRIORITY_TIER_MAP[lead.priority_tier as PriorityTier]
+    : null;
   const isAssignedLeadMember = lead.assigned_to === profile?.id;
   const canManageLead = isOwnerOrAdmin || isAssignedLeadMember;
 
@@ -344,10 +396,31 @@ const LeadDetailPage = () => {
             <p className="text-sm text-muted-foreground truncate">{lead.company_name}</p>
           )}
         </div>
-        <div className="flex items-center gap-2 self-start">
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          {lead.priority_tier && (
+            <span className={cn("rounded-full border px-2.5 py-1 font-mono text-[10px] font-semibold", priorityConf?.color || "border-border bg-muted text-muted-foreground")}>
+              {lead.priority_tier}
+            </span>
+          )}
           <span className={`rounded-full px-3 py-1 font-mono text-[10px] font-medium uppercase tracking-wider whitespace-nowrap ${statusConf.color}`}>
             {statusConf.label}
           </span>
+          {lead.status === "lead_won" && (
+            lead.moved_to_meeting ? (
+              <Button variant="outline" size="sm" className="gap-1.5" onClick={() => navigate("/meetings")}>
+                <CalendarCheck className="h-4 w-4 text-primary" /> In Meeting Tab
+              </Button>
+            ) : canManageLead ? (
+              <Button
+                size="sm"
+                className="gap-1.5"
+                disabled={updateLead.isPending}
+                onClick={() => updateLead.mutate({ moved_to_meeting: true, moved_to_meeting_at: new Date().toISOString() })}
+              >
+                <CalendarCheck className="h-4 w-4" /> Move to Meeting
+              </Button>
+            ) : null
+          )}
           {isOwner && (
             <Button variant="outline" size="sm" className="gap-2 border-destructive/30 text-destructive hover:bg-destructive/10" onClick={() => setDeleteDialogOpen(true)}>
               <Trash2 className="h-4 w-4" /> Delete
@@ -372,15 +445,43 @@ const LeadDetailPage = () => {
                 </p>
                 <Select
                   value={lead.status}
-                  onValueChange={(v) => updateLead.mutate({ status: v })}
+                  onValueChange={(v) => {
+                    if (v === "rejected") {
+                      setRejectDialogOpen(true);
+                      return;
+                    }
+                    updateLead.mutate({ status: v });
+                  }}
                   disabled={!canManageLead}
                 >
                   <SelectTrigger className="h-9 border-border bg-muted/30 text-sm">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {Object.entries(statusConfig).map(([key, conf]) => (
+                    {Object.entries(LEAD_STATUS_CONFIG).map(([key, conf]) => (
                       <SelectItem key={key} value={key}>{conf.label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div>
+                <p className="mb-1 font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
+                  Priority Tier
+                </p>
+                <Select
+                  value={lead.priority_tier || "unset"}
+                  onValueChange={(v) => {
+                    if (v === "unset" || v === lead.priority_tier) return;
+                    setPendingTier(v as PriorityTier);
+                  }}
+                  disabled={!canManageLead}
+                >
+                  <SelectTrigger className="h-9 border-border bg-muted/30 text-sm">
+                    <SelectValue placeholder="Unset" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PRIORITY_TIER_OPTIONS.map((t) => (
+                      <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -408,6 +509,9 @@ const LeadDetailPage = () => {
             </div>
           </div>
 
+          {/* PDF Documents */}
+          <LeadPdfAttachments leadId={lead.id} leadName={lead.name} canEdit={canManageLead} />
+
           {/* Contact Info Card */}
           <div className="rounded-xl border border-border bg-card p-4">
             <h2 className="mb-2 font-mono text-[10px] font-medium uppercase tracking-widest text-primary">
@@ -417,7 +521,57 @@ const LeadDetailPage = () => {
               <InfoRow icon={Phone} label="Phone" field="phone" value={lead.phone} />
               <InfoRow icon={Mail} label="Email" field="email" value={lead.email} />
               <InfoRow icon={Building2} label="Company" field="company_name" value={lead.company_name} />
+              <InfoRow icon={Globe} label="Website URL" field="website_url" value={lead.website_url} />
+              <InfoRow icon={Link2} label="Source URL" field="source_url" value={lead.source_url} />
             </div>
+          </div>
+
+          {/* Scraping & Sales Review Card */}
+          <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">
+                Qualification & Evidence
+              </h2>
+              {canManageLead && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={lead.sales_reviewed ? "outline" : "default"}
+                  className="h-7 gap-1 px-2.5 text-xs"
+                  onClick={() =>
+                    updateLead.mutate({
+                      sales_reviewed: !lead.sales_reviewed,
+                      sales_reviewed_at: !lead.sales_reviewed ? new Date().toISOString() : null,
+                    })
+                  }
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  {lead.sales_reviewed ? "Sales Verified" : "Mark Sales Verified"}
+                </Button>
+              )}
+            </div>
+            <div>
+              <p className="mb-1 font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
+                Primary Offer
+              </p>
+              <Select
+                value={lead.primary_offer || "none"}
+                onValueChange={(v) => updateLead.mutate({ primary_offer: v === "none" ? null : v })}
+                disabled={!canManageLead}
+              >
+                <SelectTrigger className="h-9 border-border bg-muted/30 text-sm">
+                  <SelectValue placeholder="Select Primary Offer" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Unset</SelectItem>
+                  {PRIMARY_OFFER_OPTIONS.map((o) => (
+                    <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <InfoRow icon={Sparkles} label="Public Trigger" field="public_trigger" value={lead.public_trigger} />
+            <InfoRow icon={StickyNote} label="Observations (2 Pain Points)" field="observations" value={lead.observations} />
           </div>
 
           <div className="rounded-xl border border-border bg-card p-4">
@@ -585,6 +739,30 @@ const LeadDetailPage = () => {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <PriorityTierChangeDialog
+        open={!!pendingTier}
+        onOpenChange={(open) => {
+          if (!open) setPendingTier(null);
+        }}
+        leadName={lead.name}
+        currentTier={lead.priority_tier}
+        targetTier={pendingTier}
+        isPending={priorityMutation.isPending}
+        onConfirm={async (reason) => {
+          await priorityMutation.mutateAsync(reason);
+        }}
+      />
+
+      <RejectLeadDialog
+        open={rejectDialogOpen}
+        onOpenChange={setRejectDialogOpen}
+        leadName={lead.name}
+        isPending={rejectMutation.isPending}
+        onConfirm={async (reasons, notes) => {
+          await rejectMutation.mutateAsync({ reasons, notes });
+        }}
+      />
     </div>
   );
 };
