@@ -1,6 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 
-const DEFAULT_PRODUCTION_API_BASE = "https://adruva-crm.vercel.app";
+const DEFAULT_PRODUCTION_API_BASE = "https://adruva-crm.dipendrakalura113.workers.dev";
 
 const getWeeklyReportApiBase = () => {
   const configuredBase = import.meta.env.VITE_APP_API_BASE_URL?.trim();
