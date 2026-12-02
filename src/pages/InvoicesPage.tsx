@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Filter, Loader2, Plus, Search, Trash2 } from "lucide-react";
+import { Eye, FileText, Filter, Loader2, Plus, Printer, Search, Send, Trash2 } from "lucide-react";
 import { format } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -9,6 +9,8 @@ import { useToast } from "@/hooks/use-toast";
 import { logActivity } from "@/hooks/useActivityLog";
 import { runPaymentAutomationSweep } from "@/lib/payment-automation";
 import { calculateNextInvoicePaymentDate } from "@/lib/invoice-schedule";
+import { InvoicePreviewDialog } from "@/components/invoices/InvoicePreviewDialog";
+import type { InvoiceRecordInput } from "@/lib/invoice-template";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -124,6 +126,11 @@ const InvoicesPage = () => {
   const [formInstallmentType, setFormInstallmentType] = useState("monthly");
   const [busyInvoiceId, setBusyInvoiceId] = useState<string | null>(null);
   const [deletingInvoiceId, setDeletingInvoiceId] = useState<string | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<{
+    invoice: InvoiceRecordInput;
+    templateNames: string[];
+    focusSend: boolean;
+  } | null>(null);
 
   useEffect(() => {
     runPaymentAutomationSweep().catch(() => undefined);
@@ -134,7 +141,7 @@ const InvoicesPage = () => {
     queryFn: async () => {
       let query = supabase
         .from("invoices")
-        .select("*, clients!invoices_client_id_fkey(client_name, company_name, plan, services)")
+        .select("*, clients!invoices_client_id_fkey(client_name, company_name, email, phone, plan, services)")
         .order("created_at", { ascending: false });
 
       if (statusFilter !== "all") {
@@ -547,7 +554,7 @@ const InvoicesPage = () => {
                   <th className="px-4 py-3 text-left font-mono text-[10px] uppercase tracking-widest text-muted-foreground">Next Due</th>
                   <th className="px-4 py-3 text-left font-mono text-[10px] uppercase tracking-widest text-muted-foreground">Installment</th>
                   <th className="px-4 py-3 text-left font-mono text-[10px] uppercase tracking-widest text-muted-foreground">Last Paid</th>
-                  {isOwnerOrAdmin && <th className="px-4 py-3 text-right font-mono text-[10px] uppercase tracking-widest text-muted-foreground">Actions</th>}
+                  <th className="px-4 py-3 text-right font-mono text-[10px] uppercase tracking-widest text-muted-foreground">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -576,6 +583,7 @@ const InvoicesPage = () => {
                       <td className="px-4 py-3">
                         <p className="font-medium text-foreground">{invoice.clients?.client_name || "Unknown"}</p>
                         {invoice.clients?.company_name && <p className="text-xs text-muted-foreground">{invoice.clients.company_name}</p>}
+                        {invoice.clients?.email && <p className="text-[11px] text-muted-foreground/80">{invoice.clients.email}</p>}
                       </td>
                       <td className="px-4 py-3">
                         <div className="space-y-2">
@@ -731,37 +739,67 @@ const InvoicesPage = () => {
                           <span className="text-muted-foreground">{invoice.last_payment_date || "—"}</span>
                         )}
                       </td>
-                      {isOwnerOrAdmin && (
-                        <td className="px-4 py-3 text-right">
-                          <div className="flex items-center justify-end gap-2">
+                      <td className="px-4 py-3 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 gap-1.5 px-2.5 text-xs"
+                            disabled={rowBusy}
+                            onClick={() =>
+                              setPreviewTarget({
+                                invoice,
+                                templateNames: invoiceTemplateNames,
+                                focusSend: false,
+                              })
+                            }
+                            title="Preview template & print / save PDF"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            <Printer className="h-3.5 w-3.5" />
+                            Print
+                          </Button>
+                          {isOwnerOrAdmin && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              className="h-8 gap-1.5 px-2.5 text-xs"
+                              disabled={rowBusy}
+                              onClick={() =>
+                                setPreviewTarget({
+                                  invoice,
+                                  templateNames: invoiceTemplateNames,
+                                  focusSend: true,
+                                })
+                              }
+                            >
+                              {busyInvoiceId === invoice.id ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Send className="h-3.5 w-3.5" />
+                              )}
+                              Send
+                            </Button>
+                          )}
+                          {isOwner && (
                             <Button
                               variant="ghost"
-                              size="sm"
+                              size="icon"
+                              className="h-8 w-8 text-destructive"
                               disabled={rowBusy}
-                              onClick={() => updateInvoice.mutate({ id: invoice.id, updates: { status: "sent" } })}
+                              onClick={() => {
+                                if (!window.confirm(`Delete invoice ${invoice.invoice_number || "draft invoice"}?`)) {
+                                  return;
+                                }
+                                logActivity({ entity: "invoice", entityId: invoice.id, action: "deleted", metadata: { invoice: invoice.invoice_number } });
+                                deleteInvoice.mutate(invoice.id);
+                              }}
                             >
-                              {busyInvoiceId === invoice.id ? <Loader2 className="h-4 w-4 animate-spin" /> : "Send"}
+                              {deletingInvoiceId === invoice.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
                             </Button>
-                            {isOwner && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="text-destructive"
-                                disabled={rowBusy}
-                                onClick={() => {
-                                  if (!window.confirm(`Delete invoice ${invoice.invoice_number || "draft invoice"}?`)) {
-                                    return;
-                                  }
-                                  logActivity({ entity: "invoice", entityId: invoice.id, action: "deleted", metadata: { invoice: invoice.invoice_number } });
-                                  deleteInvoice.mutate(invoice.id);
-                                }}
-                              >
-                                {deletingInvoiceId === invoice.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                              </Button>
-                            )}
-                          </div>
-                        </td>
-                      )}
+                          )}
+                        </div>
+                      </td>
                     </tr>
                   );
                 })}
@@ -770,6 +808,20 @@ const InvoicesPage = () => {
           </div>
         </div>
       )}
+
+      <InvoicePreviewDialog
+        open={!!previewTarget}
+        onOpenChange={(open) => {
+          if (!open) setPreviewTarget(null);
+        }}
+        invoice={previewTarget?.invoice || null}
+        templateNames={previewTarget?.templateNames || []}
+        canSend={isOwnerOrAdmin}
+        initialFocusSend={previewTarget?.focusSend || false}
+        onSent={() => {
+          queryClient.invalidateQueries({ queryKey: ["invoices"] });
+        }}
+      />
     </div>
   );
 };
