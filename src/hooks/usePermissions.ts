@@ -392,8 +392,10 @@ export const RESOURCE_GROUPS = [
 
 // ─── Query hook ───────────────────────────────────────────────────────────────
 export function useCustomRoles() {
+  const { user } = useAuth();
   return useQuery({
     queryKey: ["custom-roles"],
+    enabled: !!user?.id,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("custom_roles")
@@ -442,6 +444,25 @@ const SYSTEM_ROLE_NAME_MAP: Record<string, string> = {
   task_manager: "task manager",
 };
 
+const ADMIN_FALLBACK_PERMISSIONS: RolePermissions = {
+  ...DEFAULT_PERMISSIONS,
+  leads: createDefaultResource("full"),
+  meetings: createDefaultResource("full"),
+  rejectedLeads: createDefaultResource("full"),
+  clients: createDefaultResource("full"),
+  tasks: createDefaultResource("full"),
+  invoices: createDefaultResource("edit"),
+  communications: createDefaultResource("view"),
+  reports: createDefaultResource("view"),
+  team: createDefaultResource("edit"),
+  customFields: createDefaultResource("edit"),
+};
+
+const TASK_MANAGER_FALLBACK_PERMISSIONS: RolePermissions = {
+  ...DEFAULT_PERMISSIONS,
+  tasks: createDefaultResource("edit"),
+};
+
 // ─── Main permissions hook ────────────────────────────────────────────────────
 export function usePermissions() {
   const { profile, loading: authLoading } = useAuth();
@@ -459,9 +480,14 @@ export function usePermissions() {
     (r) => r.is_system && r.name.trim().toLowerCase() === systemRoleName
   );
   const userRole = assignedCustomRole || systemRoleRecord;
+  const roleFallback = isAdmin
+    ? ADMIN_FALLBACK_PERMISSIONS
+    : profile?.role === "task_manager"
+      ? TASK_MANAGER_FALLBACK_PERMISSIONS
+      : DEFAULT_PERMISSIONS;
   const permissions: RolePermissions = isOwner
     ? OWNER_PERMISSIONS
-    : userRole?.permissions || DEFAULT_PERMISSIONS;
+    : userRole?.permissions || roleFallback;
 
   /**
    * Check if user can perform action on resource

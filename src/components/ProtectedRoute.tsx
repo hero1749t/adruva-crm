@@ -29,25 +29,25 @@ export function ProtectedRoute({
   const { hasAccessLevel, isOwner, loading } = usePermissions();
   const { toast } = useToast();
   const userRole = profile?.role || "team";
-
-  if (loading || !profile) {
-    return null;
-  }
+  const isChecking = loading || !profile;
 
   let isAllowed = false;
-  if (isOwner) {
-    isAllowed = true;
-  } else if (anyResources && anyResources.length > 0) {
-    isAllowed = anyResources.some((res) => hasAccessLevel(res, minAccess));
-  } else if (resource) {
-    isAllowed = hasAccessLevel(resource, minAccess);
-  } else if (allowedRoles) {
-    isAllowed = allowedRoles.includes(userRole);
-  } else {
-    isAllowed = true;
+  if (!isChecking) {
+    if (isOwner) {
+      isAllowed = true;
+    } else if (anyResources && anyResources.length > 0) {
+      isAllowed = anyResources.some((res) => hasAccessLevel(res, minAccess));
+    } else if (resource) {
+      isAllowed = hasAccessLevel(resource, minAccess);
+    } else if (allowedRoles) {
+      isAllowed = allowedRoles.includes(userRole);
+    } else {
+      isAllowed = true;
+    }
   }
 
-  const isBlocked = !isAllowed;
+  const isBlocked = !isChecking && !isAllowed;
+  const resourceKey = resource || anyResources?.join(",");
 
   useEffect(() => {
     if (isBlocked && profile?.id) {
@@ -58,7 +58,7 @@ export function ProtectedRoute({
         metadata: {
           route: routeName || window.location.pathname,
           requiredRoles: allowedRoles,
-          resource: resource || anyResources?.join(","),
+          resource: resourceKey,
           minAccess,
           userRole,
         },
@@ -69,7 +69,15 @@ export function ProtectedRoute({
         variant: "destructive",
       });
     }
-  }, [isBlocked, profile?.id, routeName, resource, minAccess, userRole]);
+  }, [isBlocked, profile?.id, routeName, resourceKey, minAccess, userRole]);
+
+  if (isChecking) {
+    return (
+      <div className="flex min-h-[240px] items-center justify-center">
+        <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+      </div>
+    );
+  }
 
   if (isBlocked) {
     return <Navigate to="/dashboard" replace />;
