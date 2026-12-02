@@ -28,6 +28,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
+import { usePermissions } from "@/hooks/usePermissions";
 import { logActivity } from "@/hooks/useActivityLog";
 
 const priorityConfig: Record<string, { label: string; color: string }> = {
@@ -81,8 +82,9 @@ export default function TaskDetailDrawer({ task, open, onOpenChange }: TaskDetai
   const { profile } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const isOwner = profile?.role === "owner";
-  const isOwnerOrAdmin = profile?.role === "owner" || profile?.role === "admin";
+  const { can, isOwner: permOwner, isAdmin } = usePermissions();
+  const isOwner = permOwner || can("tasks", "delete");
+  const isOwnerOrAdmin = permOwner || isAdmin || can("tasks", "update");
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [editing, setEditing] = useState(false);
 

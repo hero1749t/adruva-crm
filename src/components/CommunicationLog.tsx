@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { usePermissions } from "@/hooks/usePermissions";
 import { useToast } from "@/hooks/use-toast";
 import {
   Phone, Mail, MessageSquare, Calendar, StickyNote,
@@ -33,7 +34,8 @@ export const CommunicationLog = ({ entityType, entityId }: CommunicationLogProps
   const { profile } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const isOwnerOrAdmin = profile?.role === "owner" || profile?.role === "admin";
+  const { can, isOwner, isAdmin } = usePermissions();
+  const isOwnerOrAdmin = isOwner || isAdmin || can("communications", "delete");
 
   const [type, setType] = useState<CommType>("call");
   const [direction, setDirection] = useState<"inbound" | "outbound">("outbound");

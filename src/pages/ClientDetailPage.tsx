@@ -4,6 +4,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { usePermissions } from "@/hooks/usePermissions";
 import {
   ArrowLeft, Phone, Mail, Building2, Calendar, IndianRupee,
   Check, X, Pencil, Loader2, ExternalLink, Activity,
@@ -74,8 +75,9 @@ const ClientDetailPage = () => {
   const queryClient = useQueryClient();
   const { profile } = useAuth();
   const { toast } = useToast();
-  const isOwnerOrAdmin = profile?.role === "owner" || profile?.role === "admin";
-  const isOwner = profile?.role === "owner";
+  const { can, isOwner: permOwner, isAdmin } = usePermissions();
+  const isOwnerOrAdmin = permOwner || isAdmin || can("clients", "update");
+  const isOwner = permOwner || can("clients", "delete");
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const { sourceOptions, businessTypeOptions, serviceInterestOptions } = useEntityPropertyOptions("client");
 

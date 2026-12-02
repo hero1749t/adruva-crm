@@ -17,6 +17,7 @@ type NavItem = {
   path: string;
   roles?: string[];
   resource?: keyof RolePermissions;
+  anyResources?: Array<keyof RolePermissions>;
   dividerBefore?: boolean;
 };
 
@@ -27,13 +28,13 @@ const navItems: NavItem[] = [
   { icon: UserCheck, label: "Clients", path: "/clients", resource: "clients" },
   { icon: ClipboardList, label: "Tasks", path: "/tasks", resource: "tasks" },
   { icon: Calendar, label: "Calendar", path: "/calendar" },
-  { icon: CreditCard, label: "Payments", path: "/payments", roles: ["owner", "admin"], resource: "payments" },
-  { icon: BarChart3, label: "Reports", path: "/reports", roles: ["owner", "admin"], resource: "reports" },
-  { icon: UsersRound, label: "Team", path: "/team", roles: ["owner", "admin"], resource: "team" },
+  { icon: CreditCard, label: "Payments", path: "/payments", resource: "payments", anyResources: ["payments", "invoices"] },
+  { icon: BarChart3, label: "Reports", path: "/reports", resource: "reports" },
+  { icon: UsersRound, label: "Team", path: "/team", resource: "team", anyResources: ["team", "roles"] },
   { icon: UserX, label: "Rejected Leads", path: "/rejected-leads", resource: "rejectedLeads" },
-  { icon: Layers, label: "Custom Fields", path: "/custom-fields", roles: ["owner", "admin"], resource: "customFields", dividerBefore: true },
-  { icon: Zap, label: "Integrations", path: "/integrations", roles: ["owner"], resource: "integrations" },
-  { icon: Settings, label: "Settings", path: "/settings", roles: ["owner"], resource: "settings" },
+  { icon: Layers, label: "Custom Fields", path: "/custom-fields", resource: "customFields", dividerBefore: true },
+  { icon: Zap, label: "Integrations", path: "/integrations", resource: "integrations" },
+  { icon: Settings, label: "Settings", path: "/settings", resource: "settings" },
   { icon: ScrollText, label: "Logs", path: "/logs", roles: ["owner", "admin"] },
   { icon: UserCog, label: "My Profile", path: "/profile", dividerBefore: true },
 ];
@@ -52,11 +53,15 @@ export function AppSidebar({ mobileOpen, onMobileClose }: AppSidebarProps) {
   const userRole = profile?.role || "team";
 
   const filteredItems = navItems.filter((item) => {
-    if (item.path === "/profile") return true;
+    if (item.path === "/profile" || item.path === "/dashboard" || item.path === "/calendar") return true;
     if (isOwner) return true;
-    const systemRoleOk = !item.roles || item.roles.includes(userRole);
-    const customRoleOk = item.resource ? hasAccessLevel(item.resource, "view") : false;
-    return systemRoleOk || customRoleOk;
+    if (item.anyResources && item.anyResources.length > 0) {
+      return item.anyResources.some((res) => hasAccessLevel(res, "view"));
+    }
+    if (item.resource) {
+      return hasAccessLevel(item.resource, "view");
+    }
+    return !item.roles || item.roles.includes(userRole);
   });
 
   const handleNavClick = () => {

@@ -31,17 +31,20 @@ const HEADER_ALIASES: Record<string, string> = {
   email: "email",
   email_address: "email",
   business_email: "email",
+  company_route_email: "email",
   // phone
   phone: "phone",
   phone_number: "phone",
   mobile: "phone",
   whatsapp: "phone",
   phone_wa: "phone",
+  company_route_phone: "phone",
   // company_name
   company_name: "company_name",
   company: "company_name",
   business_name: "company_name",
   account_name: "company_name",
+  display_name: "company_name",
   // status
   status: "status",
   mql_status: "status",
@@ -49,6 +52,7 @@ const HEADER_ALIASES: Record<string, string> = {
   stage: "status",
   // priority_tier
   priority_tier: "priority_tier",
+  priority_code: "priority_tier",
   priority: "priority_tier",
   segment: "priority_tier",
   segment_abc: "priority_tier",
@@ -56,42 +60,63 @@ const HEADER_ALIASES: Record<string, string> = {
   // website_url
   website_url: "website_url",
   website: "website_url",
+  identity_source_url: "website_url",
+  canonical_domain: "website_url",
   domain: "website_url",
   url: "website_url",
   // source_url
   source_url: "source_url",
   source_link: "source_url",
+  contact_source_url: "source_url",
+  trigger_source_url: "source_url",
+  dm_role_source_url: "source_url",
   // primary_offer
   primary_offer: "primary_offer",
+  primary_offer_id: "primary_offer",
   recommended_offer: "primary_offer",
   primary_service_package: "primary_offer",
+  package_name: "primary_offer",
   offer: "primary_offer",
   // public_trigger
   public_trigger: "public_trigger",
+  trigger_event: "public_trigger",
+  trigger_article_title: "public_trigger",
   trigger: "public_trigger",
   intent_tag: "public_trigger",
   // observations
   observations: "observations",
+  pain_statement: "observations",
+  pain_observed_issue: "observations",
+  observation_1: "observations",
   revenue_pain_point: "observations",
   pain_point: "observations",
   live_verified_audit_findings: "observations",
   // notes
   notes: "notes",
+  next_action: "notes",
+  pain_commercial_opportunity: "notes",
   outreach_hook_copy: "notes",
-  // common custom fields
+  // custom fields (legacy + MQL schema)
   source: "source",
   lead_source: "source",
   sourcing_registry: "source",
   business_type: "business_type",
   sector: "business_type",
   service_interest: "service_interest",
+  sector_code: "sector_code",
+  location: "location",
+  city: "location",
+  metro_region: "location",
+  mql_score: "mql_score",
+  priority_score_8factor: "mql_score",
+  opportunity_id: "opportunity_id",
 };
 
 const STATUS_MAP: Record<string, string> = {
   "new_lead": "new_lead", "new lead": "new_lead", "approved_active": "new_lead", "pending_review": "new_lead", "gate_4_passed_ready_mql": "new_lead",
   "in_progress": "in_progress", "in progress": "in_progress", "nurture_c": "in_progress",
   "lead_won": "lead_won", "lead won": "lead_won", "won": "lead_won",
-  "rejected": "rejected", "rejected leads": "rejected", "rejected_leads": "rejected",
+  "rejected": "rejected", "rejected leads": "rejected", "rejected_leads": "rejected", "disqualified": "rejected",
   "lead_lost": "lead_lost", "lead lost": "lead_lost", "lost": "lead_lost",
 };
 
@@ -104,20 +129,96 @@ function normalizeHeaderKey(header: string): string {
     .replace(/^_+|_+$/g, "");
 }
 
-export function normalizePriorityTier(raw: string | undefined | null): PriorityTier | null {
+function normalizeOfferCode(raw: string | undefined | null): string | null {
+  if (!raw?.trim()) return null;
+  const trimmed = raw.trim();
+  const codeMatch = trimmed.toUpperCase().match(/^(SV-01|SV-06|OG-01|VA-01|RR-01)(?:[-_\s]|$)/);
+  return codeMatch ? codeMatch[1] : trimmed;
+}
+
+function normalizeWebsiteUrl(raw: string | undefined | null): string | null {
+  if (!raw?.trim()) return null;
+  const trimmed = raw.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.includes(".") && !trimmed.includes(" ")) return `https://${trimmed}`;
+  return trimmed;
+}
+
+export function normalizePriorityTier(
+  raw: string | undefined | null,
+  scoreRaw?: string | number | null
+): PriorityTier | null {
   if (!raw?.trim()) return null;
   const cleaned = raw.trim().toUpperCase();
   if (isValidPriorityTier(cleaned)) return cleaned;
 
-  // Match e.g. "A-95", "B-27", "C-6", "Segment A (Whale Retainer)", "A", "B", "C"
   const letterMatch = cleaned.match(/\b([ABC])(?:[\s\-_]*([123]))?\b/) || cleaned.match(/^([ABC])-\d+/);
   if (letterMatch) {
     const letter = letterMatch[1];
-    const num = letterMatch[2] || "1";
+    let num = letterMatch[2];
+    if (!num) {
+      const score = typeof scoreRaw === "number" ? scoreRaw : Number(String(scoreRaw || "").trim());
+      if (!Number.isNaN(score) && score > 0) {
+        if (letter === "A") num = score >= 36 ? "1" : score >= 33 ? "2" : "3";
+        else if (letter === "B") num = score >= 30 ? "1" : score >= 26 ? "2" : "3";
+        else num = score >= 25 ? "1" : score >= 23 ? "2" : "3";
+      } else {
+        num = "1";
+      }
+    }
     const candidate = `${letter}${num}`;
     if (isValidPriorityTier(candidate)) return candidate;
   }
   return null;
+}
+
+export function parseCsvRecords(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let current = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (inQuotes) {
+      if (char === '"' && text[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else if (char === '"') {
+        inQuotes = false;
+      } else {
+        current += char;
+      }
+    } else {
+      if (char === '"') {
+        inQuotes = true;
+      } else if (char === ",") {
+        row.push(current.trim());
+        current = "";
+      } else if (char === "\r" || char === "\n") {
+        if (char === "\r" && text[i + 1] === "\n") {
+          i++;
+        }
+        row.push(current.trim());
+        current = "";
+        if (row.some((cell) => cell.length > 0)) {
+          rows.push(row);
+        }
+        row = [];
+      } else {
+        current += char;
+      }
+    }
+  }
+
+  if (current.length > 0 || row.length > 0) {
+    row.push(current.trim());
+    if (row.some((cell) => cell.length > 0)) {
+      rows.push(row);
+    }
+  }
+
+  return rows;
 }
 
 export function suggestColumnMapping(headers: string[], customFieldKeys: string[] = []): Record<string, string> {
@@ -187,11 +288,11 @@ export async function previewCsvHeaders(file: File): Promise<{
   suggestedMapping: Record<string, string>;
 }> {
   const text = await file.text();
-  const lines = text.split(/\r?\n/).filter((l) => l.trim());
-  if (lines.length === 0) {
+  const records = parseCsvRecords(text);
+  if (records.length === 0) {
     return { headers: [], rowCount: 0, suggestedMapping: {} };
   }
-  const headers = parseCsvLine(lines[0]);
+  const headers = records[0];
   const { data: defs } = await supabase
     .from("custom_field_definitions")
     .select("field_key")
@@ -199,7 +300,7 @@ export async function previewCsvHeaders(file: File): Promise<{
   const customKeys = (defs || []).map((d) => d.field_key);
   return {
     headers,
-    rowCount: Math.max(0, lines.length - 1),
+    rowCount: Math.max(0, records.length - 1),
     suggestedMapping: suggestColumnMapping(headers, customKeys),
   };
 }
@@ -216,6 +317,14 @@ function getCustomFieldSampleValue(fieldKey: string) {
       return "seo;google_ads_management";
     case "business_type":
       return "restaurant";
+    case "sector_code":
+      return "REAL_ESTATE";
+    case "location":
+      return "Dubai, UAE";
+    case "mql_score":
+      return "34";
+    case "opportunity_id":
+      return "OPP-UAE-0001";
     default:
       return "";
   }
@@ -280,18 +389,46 @@ export interface ImportResult {
   errors: { row: number; message: string }[];
 }
 
+function isGenericPlaceholderContact(value: string): boolean {
+  const lower = value.trim().toLowerCase();
+  return (
+    !lower ||
+    lower === "n/a" ||
+    lower === "na" ||
+    lower === "none" ||
+    lower === "call / offline only" ||
+    lower === "published form only" ||
+    lower === "published email only"
+  );
+}
+
+function joinUniqueParts(parts: Array<string | undefined | null>, sep = ", "): string {
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const part of parts) {
+    const trimmed = part?.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    clean.push(trimmed);
+  }
+  return clean.join(sep);
+}
+
 export async function importLeadsCsv(
   file: File,
   customColumnMapping?: Record<string, string>
 ): Promise<ImportResult> {
   const text = await file.text();
-  const lines = text.split(/\r?\n/).filter((l) => l.trim());
+  const records = parseCsvRecords(text);
 
-  if (lines.length < 2) {
+  if (records.length < 2) {
     return { success: 0, errors: [{ row: 0, message: "CSV file is empty or has no data rows" }] };
   }
 
-  const rawHeaders = parseCsvLine(lines[0]);
+  const rawHeaders = records[0];
+  const normHeaders = rawHeaders.map(normalizeHeaderKey);
 
   const { data: defs, error: defsError } = await supabase
     .from("custom_field_definitions")
@@ -324,13 +461,16 @@ export async function importLeadsCsv(
   const seenEmails = new Set<string>();
   const seenPhones = new Set<string>();
 
-  for (let i = 1; i < lines.length; i++) {
-    const values = parseCsvLine(lines[i]);
+  for (let i = 1; i < records.length; i++) {
+    const values = records[i];
     const row: Record<string, string> = {};
+    const rawByHeader: Record<string, string> = {};
     rawHeaders.forEach((rawH, idx) => {
+      const val = values[idx] || "";
+      rawByHeader[normHeaders[idx]] = val;
       const target = resolvedMapping[rawH];
       if (target && target !== "ignore") {
-        row[target] = values[idx] || "";
+        row[target] = val;
       }
     });
 
@@ -339,21 +479,47 @@ export async function importLeadsCsv(
     if (!row.email?.trim()) rowErrors.push("email is required");
     if (!row.phone?.trim()) rowErrors.push("phone is required");
 
-    const normalizedEmail = (row.email || "").trim().toLowerCase();
+    const rawEmail = (row.email || "").trim();
+    const normalizedEmail = rawEmail.includes("@") ? rawEmail.toLowerCase() : rawEmail;
     const normalizedPhone = (row.phone || "").trim();
 
-    if (normalizedEmail && seenEmails.has(normalizedEmail)) rowErrors.push("duplicate email in CSV");
-    if (normalizedPhone && seenPhones.has(normalizedPhone)) rowErrors.push("duplicate phone in CSV");
+    const trackEmailDup = !isGenericPlaceholderContact(normalizedEmail);
+    const trackPhoneDup = !isGenericPlaceholderContact(normalizedPhone);
+
+    if (trackEmailDup && seenEmails.has(normalizedEmail.toLowerCase())) {
+      rowErrors.push("duplicate email in CSV");
+    }
+    if (trackPhoneDup && seenPhones.has(normalizedPhone)) {
+      rowErrors.push("duplicate phone in CSV");
+    }
 
     if (rowErrors.length > 0) {
       result.errors.push({ row: i + 1, message: rowErrors.join("; ") });
       continue;
     }
 
-    seenEmails.add(normalizedEmail);
-    seenPhones.add(normalizedPhone);
+    if (trackEmailDup) seenEmails.add(normalizedEmail.toLowerCase());
+    if (trackPhoneDup) seenPhones.add(normalizedPhone);
 
-    const priority_tier = normalizePriorityTier(row.priority_tier);
+    const mqlScore = row.mql_score?.trim() || rawByHeader.priority_score_8factor?.trim() || "";
+    const priority_tier = normalizePriorityTier(row.priority_tier || rawByHeader.segment, mqlScore);
+
+    // Enrich combined fields from structured MQL columns when available
+    const combinedObservations = joinUniqueParts(
+      [row.observations, rawByHeader.observation_1, rawByHeader.observation_2],
+      "\n"
+    );
+    const combinedNotes = joinUniqueParts(
+      [row.notes, rawByHeader.pain_commercial_opportunity],
+      "\n"
+    );
+    if (row.location || rawByHeader.city || rawByHeader.country) {
+      row.location = joinUniqueParts([
+        row.location || rawByHeader.city,
+        rawByHeader.state_emirate,
+        rawByHeader.country,
+      ]);
+    }
 
     validLeads.push({
       name: row.name.trim(),
@@ -362,12 +528,12 @@ export async function importLeadsCsv(
       company_name: row.company_name?.trim() || null,
       status: mapEnum(row.status, STATUS_MAP) || "new_lead",
       priority_tier,
-      website_url: row.website_url?.trim() || null,
-      source_url: row.source_url?.trim() || null,
-      primary_offer: row.primary_offer?.trim() || null,
+      website_url: normalizeWebsiteUrl(row.website_url),
+      source_url: normalizeWebsiteUrl(row.source_url),
+      primary_offer: normalizeOfferCode(row.primary_offer),
       public_trigger: row.public_trigger?.trim() || null,
-      observations: row.observations?.trim() || null,
-      notes: row.notes?.trim() || null,
+      observations: combinedObservations || null,
+      notes: combinedNotes || null,
     });
 
     const cfValues: { defId: string; value: string }[] = [];
@@ -383,28 +549,36 @@ export async function importLeadsCsv(
     return result;
   }
 
-  const existingEmails = Array.from(new Set(validLeads.map((lead) => lead.email).filter(Boolean)));
-  const existingPhones = Array.from(new Set(validLeads.map((lead) => lead.phone).filter(Boolean)));
+  const existingEmails = Array.from(
+    new Set(validLeads.map((lead) => lead.email).filter((v) => v && !isGenericPlaceholderContact(v)))
+  );
+  const existingPhones = Array.from(
+    new Set(validLeads.map((lead) => lead.phone).filter((v) => v && !isGenericPlaceholderContact(v)))
+  );
   const existingLeadLookup = new Set<string>();
 
-  if (existingEmails.length > 0 || existingPhones.length > 0) {
-    let existingQuery = supabase.from("leads").select("email, phone").eq("is_deleted", false);
-    const filters: string[] = [];
-    if (existingEmails.length > 0) {
-      filters.push(...existingEmails.map((email) => `email.eq.${email}`));
-    }
-    if (existingPhones.length > 0) {
-      filters.push(...existingPhones.map((phone) => `phone.eq.${phone}`));
-    }
-    if (filters.length > 0) {
-      existingQuery = existingQuery.or(filters.join(","));
-    }
-
-    const { data: existingLeads, error: existingError } = await existingQuery;
-    if (existingError) throw existingError;
-
-    for (const lead of existingLeads || []) {
+  const LOOKUP_CHUNK = 50;
+  for (let i = 0; i < existingEmails.length; i += LOOKUP_CHUNK) {
+    const emailChunk = existingEmails.slice(i, i + LOOKUP_CHUNK);
+    const { data, error } = await supabase
+      .from("leads")
+      .select("email")
+      .eq("is_deleted", false)
+      .in("email", emailChunk);
+    if (error) throw error;
+    for (const lead of data || []) {
       if (lead.email) existingLeadLookup.add(`email:${lead.email.toLowerCase()}`);
+    }
+  }
+  for (let i = 0; i < existingPhones.length; i += LOOKUP_CHUNK) {
+    const phoneChunk = existingPhones.slice(i, i + LOOKUP_CHUNK);
+    const { data, error } = await supabase
+      .from("leads")
+      .select("phone")
+      .eq("is_deleted", false)
+      .in("phone", phoneChunk);
+    if (error) throw error;
+    for (const lead of data || []) {
       if (lead.phone) existingLeadLookup.add(`phone:${lead.phone}`);
     }
   }

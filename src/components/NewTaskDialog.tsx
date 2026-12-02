@@ -5,6 +5,7 @@ import { format } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
+import { usePermissions } from "@/hooks/usePermissions";
 import { notifyTaskAssigned } from "@/lib/email-notifications";
 import { notifyTaskAssignmentInApp } from "@/lib/in-app-notifications";
 import {
@@ -38,7 +39,8 @@ const NewTaskDialog = ({ open, onOpenChange, defaultDate }: NewTaskDialogProps) 
   const { toast } = useToast();
   const { profile } = useAuth();
   const queryClient = useQueryClient();
-  const isOwnerOrAdmin = profile?.role === "owner" || profile?.role === "admin";
+  const { can, isOwner, isAdmin } = usePermissions();
+  const isOwnerOrAdmin = isOwner || isAdmin || can("tasks", "create");
 
   const [title, setTitle] = useState("");
   const [clientId, setClientId] = useState("");

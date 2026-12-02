@@ -211,7 +211,7 @@ const DashboardPage = () => {
   const overdueTasks = myTasks.filter((t) => t.status === "overdue").length;
   const pendingTasks = myTasks.filter((t) => t.status === "pending" || t.status === "in_progress").length;
   const completedTasks = myTasks.filter((t) => t.status === "completed").length;
-  const revenueThisMonth = clients
+  const revenueThisMonth = myClients
     .filter((c) => c.status === "active")
     .reduce((sum, c) => sum + (Number(c.monthly_payment) || 0), 0);
 

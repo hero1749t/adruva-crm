@@ -435,18 +435,33 @@ export function useCustomRoles() {
   });
 }
 
+const SYSTEM_ROLE_NAME_MAP: Record<string, string> = {
+  owner: "owner",
+  admin: "admin",
+  team: "team",
+  task_manager: "task manager",
+};
+
 // ─── Main permissions hook ────────────────────────────────────────────────────
 export function usePermissions() {
-  const { profile } = useAuth();
-  const { data: roles = [] } = useCustomRoles();
+  const { profile, loading: authLoading } = useAuth();
+  const { data: roles = [], isLoading: rolesLoading } = useCustomRoles();
 
-  // Find the user's assigned role permissions
-  const userRole = roles.find((r) => r.id === (profile as any)?.custom_role_id);
-  const permissions: RolePermissions = userRole?.permissions || DEFAULT_PERMISSIONS;
-
-  // Owner always has full permissions regardless
   const isOwner = profile?.role === "owner";
   const isAdmin = profile?.role === "admin";
+
+  // Find the user's assigned custom role first; if unset, fall back to their system role record
+  const systemRoleName = SYSTEM_ROLE_NAME_MAP[profile?.role || "team"] || "team";
+  const assignedCustomRole = (profile as any)?.custom_role_id
+    ? roles.find((r) => r.id === (profile as any).custom_role_id)
+    : undefined;
+  const systemRoleRecord = roles.find(
+    (r) => r.is_system && r.name.trim().toLowerCase() === systemRoleName
+  );
+  const userRole = assignedCustomRole || systemRoleRecord;
+  const permissions: RolePermissions = isOwner
+    ? OWNER_PERMISSIONS
+    : userRole?.permissions || DEFAULT_PERMISSIONS;
 
   /**
    * Check if user can perform action on resource
@@ -455,14 +470,6 @@ export function usePermissions() {
    */
   const can = (resource: keyof RolePermissions, action: string): boolean => {
     if (isOwner) return true;
-    
-    // Admin fallback for certain resources
-    if (isAdmin) {
-      const adminResources = ["leads", "meetings", "rejectedLeads", "clients", "tasks", "reports", "team"];
-      if (adminResources.includes(resource)) {
-        return action !== "delete" || resource === "tasks";
-      }
-    }
 
     const resourcePerms = permissions[resource];
     if (!resourcePerms) return false;
@@ -478,19 +485,19 @@ export function usePermissions() {
       view: "read",
       update: "update",
       edit: "update",
+      manage: "update",
       delete: "delete",
       full: "delete", // full implies delete access
-      manage: "delete", // manage implies full access
       invite: "create",
       export: "read",
     };
 
     const mappedAction = actionMap[action] || action;
-    
+
     // Check granular override first, then level
     const granular = (resourcePerms as any)[mappedAction];
     if (typeof granular === "boolean") return granular;
-    
+
     return levelActions[mappedAction as keyof typeof levelActions] ?? false;
   };
 
@@ -499,11 +506,10 @@ export function usePermissions() {
    */
   const getAccessLevel = (resource: keyof RolePermissions): AccessLevel => {
     if (isOwner) return "full";
-    if (isAdmin) {
-      const adminFullResources = ["leads", "meetings", "rejectedLeads", "clients", "tasks"];
-      if (adminFullResources.includes(resource)) return "edit";
-    }
-    return permissions[resource]?.access || "none";
+    const resourcePerms = permissions[resource];
+    if (!resourcePerms) return "none";
+    if (resourcePerms.access) return resourcePerms.access;
+    return actionsToAccessLevel(resourcePerms);
   };
 
   /**
@@ -515,13 +521,14 @@ export function usePermissions() {
     return levels.indexOf(currentLevel) >= levels.indexOf(minLevel);
   };
 
-  return { 
-    permissions, 
-    can, 
-    isOwner, 
+  return {
+    permissions,
+    can,
+    isOwner,
     isAdmin,
     userRole,
     getAccessLevel,
     hasAccessLevel,
+    loading: authLoading || (!!profile && rolesLoading),
   };
 }

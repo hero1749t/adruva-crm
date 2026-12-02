@@ -75,8 +75,8 @@ const TasksPage = () => {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { can, isOwner, isAdmin } = usePermissions();
-  const isOwnerOrAdmin = can("tasks", "create");
-  const showAssignedFilter = isOwner;
+  const isOwnerOrAdmin = can("tasks", "create") || can("tasks", "update");
+  const showAssignedFilter = isOwner || isAdmin;
   const visibilityMode = getAssignmentVisibilityMode(profile);
 
   useEffect(() => {

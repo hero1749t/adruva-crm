@@ -336,8 +336,9 @@ const TeamPage = () => {
 
   const canInvite = can("team", "invite");
   const canManage = can("team", "manage");
+  const canViewRoles = can("roles", "view");
 
-  if (profile && !canInvite && !canManage && profile.role !== "owner") {
+  if (profile && !canInvite && !canManage && !canViewRoles && profile.role !== "owner") {
     return <Navigate to="/dashboard" replace />;
   }
 
@@ -422,8 +423,13 @@ const TeamPage = () => {
 
   const updateRole = useMutation({
     mutationFn: async ({ userId, newRole, memberName, oldRole }: { userId: string; newRole: string; memberName: string; oldRole: string }) => {
-      const { error } = await supabase.from("profiles").update({ role: newRole as any }).eq("id", userId);
+      const { data, error } = await supabase
+        .from("profiles")
+        .update({ role: newRole as any })
+        .eq("id", userId)
+        .select("id");
       if (error) throw error;
+      if (!data || data.length === 0) throw new Error("Permission denied updating member role");
       return { userId, newRole, memberName, oldRole };
     },
     onSuccess: (data) => {
@@ -438,8 +444,13 @@ const TeamPage = () => {
   const toggleStatus = useMutation({
     mutationFn: async ({ userId, currentStatus, memberName }: { userId: string; currentStatus: string; memberName: string }) => {
       const newStatus = currentStatus === "active" ? "inactive" : "active";
-      const { error } = await supabase.from("profiles").update({ status: newStatus as any }).eq("id", userId);
+      const { data, error } = await supabase
+        .from("profiles")
+        .update({ status: newStatus as any })
+        .eq("id", userId)
+        .select("id");
       if (error) throw error;
+      if (!data || data.length === 0) throw new Error("Permission denied updating member status");
       return { userId, newStatus, memberName, oldStatus: currentStatus };
     },
     onSuccess: async (data) => {
@@ -452,8 +463,13 @@ const TeamPage = () => {
 
   const updateCustomRole = useMutation({
     mutationFn: async ({ userId, customRoleId }: { userId: string; customRoleId: string | null }) => {
-      const { error } = await supabase.from("profiles").update({ custom_role_id: customRoleId }).eq("id", userId);
+      const { data, error } = await supabase
+        .from("profiles")
+        .update({ custom_role_id: customRoleId })
+        .eq("id", userId)
+        .select("id");
       if (error) throw error;
+      if (!data || data.length === 0) throw new Error("Permission denied updating permission role");
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["team"] });
@@ -464,11 +480,13 @@ const TeamPage = () => {
 
   const updateAssignmentView = useMutation({
     mutationFn: async ({ userId, canViewUnassigned }: { userId: string; canViewUnassigned: boolean }) => {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from("profiles")
         .update({ can_view_unassigned: canViewUnassigned })
-        .eq("id", userId);
+        .eq("id", userId)
+        .select("id");
       if (error) throw error;
+      if (!data || data.length === 0) throw new Error("Permission denied updating assignment visibility");
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ["team"] });
@@ -499,10 +517,10 @@ const TeamPage = () => {
         </div>
       </div>
 
-      <Tabs defaultValue="members" className="w-full">
+      <Tabs defaultValue={canManage || canInvite || profile?.role === "owner" ? "members" : "roles"} className="w-full">
         <TabsList>
-          <TabsTrigger value="members">Members</TabsTrigger>
-          {profile?.role === "owner" && <TabsTrigger value="roles">Roles & Permissions</TabsTrigger>}
+          {(canManage || canInvite || profile?.role === "owner") && <TabsTrigger value="members">Members</TabsTrigger>}
+          {(profile?.role === "owner" || can("roles", "view")) && <TabsTrigger value="roles">Roles & Permissions</TabsTrigger>}
         </TabsList>
 
         <TabsContent value="members" className="space-y-4 mt-4">
@@ -638,7 +656,7 @@ const TeamPage = () => {
                           )}
                         </td>
                         <td className="px-4 py-3">
-                          {isOwner ? (
+                          {isOwner || member.role === "admin" ? (
                             <span className="text-xs text-muted-foreground">All data</span>
                           ) : profile?.role === "owner" ? (
                             <Select

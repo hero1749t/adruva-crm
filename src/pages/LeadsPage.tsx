@@ -94,9 +94,9 @@ const LeadsPage = () => {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { can, isOwner, isAdmin } = usePermissions();
-  const isOwnerOrAdmin = can("leads", "create");
+  const isOwnerOrAdmin = can("leads", "create") || can("leads", "update");
   const canDeleteLeads = can("leads", "delete");
-  const showAssignedFilter = isOwner;
+  const showAssignedFilter = isOwner || isAdmin;
   const visibilityMode = getAssignmentVisibilityMode(profile);
 
   const { data, isLoading } = useQuery({

@@ -15,6 +15,7 @@ import { useClientHealthScores } from "@/hooks/useClientHealthScore";
 import HealthScoreBadge from "@/components/HealthScoreBadge";
 import { useCustomFieldDefs, useCustomFieldValues } from "@/hooks/useCustomFields";
 import { getAssignmentVisibilityMode } from "@/lib/assignment-visibility";
+import { usePermissions } from "@/hooks/usePermissions";
 import { useToast } from "@/hooks/use-toast";
 
 const clientStatusConfig: Record<string, { label: string; color: string }> = {
@@ -36,7 +37,8 @@ const ClientsPage = () => {
   const { profile } = useAuth();
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const isOwnerOrAdmin = profile?.role === "owner" || profile?.role === "admin";
+  const { can, isOwner, isAdmin } = usePermissions();
+  const isOwnerOrAdmin = can("clients", "create") || can("clients", "update");
   const visibilityMode = getAssignmentVisibilityMode(profile);
 
   // Fetch team members for assigned filter
@@ -46,7 +48,7 @@ const ClientsPage = () => {
       const { data } = await supabase.from("profiles").select("id, name").eq("status", "active").order("name");
       return data || [];
     },
-    enabled: profile?.role === "owner",
+    enabled: isOwner || isAdmin,
   });
 
   const { data, isLoading } = useQuery({

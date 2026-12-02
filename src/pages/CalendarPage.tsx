@@ -39,6 +39,7 @@ import MonthView from "@/components/calendar/MonthView";
 import WeekView from "@/components/calendar/WeekView";
 import DayView from "@/components/calendar/DayView";
 import { getAssignmentVisibilityMode } from "@/lib/assignment-visibility";
+import { usePermissions } from "@/hooks/usePermissions";
 import { runPaymentAutomationSweep } from "@/lib/payment-automation";
 
 type ViewMode = "month" | "week" | "day";
@@ -51,7 +52,8 @@ const CalendarPage = () => {
   const { profile } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const canCreate = profile?.role === "owner" || profile?.role === "admin";
+  const { can, isOwner, isAdmin } = usePermissions();
+  const canCreate = isOwner || isAdmin || can("tasks", "create");
   const visibilityMode = getAssignmentVisibilityMode(profile);
 
   useEffect(() => {

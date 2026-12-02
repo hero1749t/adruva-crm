@@ -43,20 +43,20 @@ const App = () => (
               <Route path="/" element={<AppLayout />}>
                 <Route index element={<Navigate to="/dashboard" replace />} />
                 <Route path="dashboard" element={<DashboardPage />} />
-                <Route path="leads" element={<LeadsPage />} />
-                <Route path="leads/:id" element={<LeadDetailPage />} />
+                <Route path="leads" element={<ProtectedRoute resource="leads" routeName="Leads"><LeadsPage /></ProtectedRoute>} />
+                <Route path="leads/:id" element={<ProtectedRoute resource="leads" routeName="Lead Detail"><LeadDetailPage /></ProtectedRoute>} />
                 <Route path="meetings" element={<ProtectedRoute resource="meetings" routeName="Meeting"><MeetingsPage /></ProtectedRoute>} />
-                <Route path="clients" element={<ClientsPage />} />
-                <Route path="clients/:id" element={<ClientDetailPage />} />
-                <Route path="tasks" element={<TasksPage />} />
+                <Route path="clients" element={<ProtectedRoute resource="clients" routeName="Clients"><ClientsPage /></ProtectedRoute>} />
+                <Route path="clients/:id" element={<ProtectedRoute resource="clients" routeName="Client Detail"><ClientDetailPage /></ProtectedRoute>} />
+                <Route path="tasks" element={<ProtectedRoute resource="tasks" routeName="Tasks"><TasksPage /></ProtectedRoute>} />
                 <Route path="calendar" element={<CalendarPage />} />
-                <Route path="payments" element={<ProtectedRoute allowedRoles={["owner", "admin"]} resource="payments" routeName="Payments"><PaymentsPage /></ProtectedRoute>} />
-                <Route path="integrations" element={<ProtectedRoute allowedRoles={["owner"]} resource="integrations" routeName="Integrations"><IntegrationsPage /></ProtectedRoute>} />
-                <Route path="team" element={<ProtectedRoute allowedRoles={["owner", "admin"]} resource="team" routeName="Team"><TeamPage /></ProtectedRoute>} />
+                <Route path="payments" element={<ProtectedRoute anyResources={["payments", "invoices"]} routeName="Payments"><PaymentsPage /></ProtectedRoute>} />
+                <Route path="integrations" element={<ProtectedRoute resource="integrations" routeName="Integrations"><IntegrationsPage /></ProtectedRoute>} />
+                <Route path="team" element={<ProtectedRoute anyResources={["team", "roles"]} routeName="Team"><TeamPage /></ProtectedRoute>} />
                 <Route path="rejected-leads" element={<ProtectedRoute resource="rejectedLeads" routeName="Rejected Leads"><RejectedLeadsPage /></ProtectedRoute>} />
-                <Route path="settings" element={<ProtectedRoute allowedRoles={["owner"]} resource="settings" routeName="Settings"><SettingsPage /></ProtectedRoute>} />
-                <Route path="reports" element={<ProtectedRoute allowedRoles={["owner", "admin"]} resource="reports" routeName="Reports"><ReportsPage /></ProtectedRoute>} />
-                <Route path="custom-fields" element={<ProtectedRoute allowedRoles={["owner", "admin"]} resource="customFields" routeName="Custom Fields"><CustomFieldsPage /></ProtectedRoute>} />
+                <Route path="settings" element={<ProtectedRoute resource="settings" routeName="Settings"><SettingsPage /></ProtectedRoute>} />
+                <Route path="reports" element={<ProtectedRoute resource="reports" routeName="Reports"><ReportsPage /></ProtectedRoute>} />
+                <Route path="custom-fields" element={<ProtectedRoute resource="customFields" routeName="Custom Fields"><CustomFieldsPage /></ProtectedRoute>} />
                 <Route path="profile" element={<ProfileSettingsPage />} />
                 <Route path="roles" element={<Navigate to="/team" replace />} />
                 <Route path="invoices" element={<Navigate to="/payments" replace />} />
