@@ -109,6 +109,7 @@ const LeadsPage = () => {
         .from("leads")
         .select("*, profiles!leads_assigned_to_fkey(name)", { count: "exact" })
         .eq("is_deleted", false)
+        .neq("status", "rejected")
         .order("created_at", { ascending: false })
         .range(from, to);
 
@@ -170,6 +171,7 @@ const LeadsPage = () => {
         .from("leads")
         .select("*, profiles!leads_assigned_to_fkey(name)")
         .eq("is_deleted", false)
+        .neq("status", "rejected")
         .order("created_at", { ascending: false });
 
       if (visibilityMode === "own_only" && profile?.id) {
@@ -538,9 +540,11 @@ const LeadsPage = () => {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Status</SelectItem>
-            {Object.entries(LEAD_STATUS_CONFIG).map(([key, config]) => (
-              <SelectItem key={key} value={key}>{config.label}</SelectItem>
-            ))}
+            {Object.entries(LEAD_STATUS_CONFIG)
+              .filter(([key]) => key !== "rejected")
+              .map(([key, config]) => (
+                <SelectItem key={key} value={key}>{config.label}</SelectItem>
+              ))}
           </SelectContent>
         </Select>
         <Select value={priorityFilter} onValueChange={(v) => { setPriorityFilter(v); setPage(1); }}>

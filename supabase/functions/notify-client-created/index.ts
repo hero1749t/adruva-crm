@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { Resend } from "npm:resend@4.0.0";
+import { getResendConfig } from "../_shared/resend.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -12,12 +13,10 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const resendKey = Deno.env.get("RESEND_API_KEY");
-    if (!resendKey) throw new Error("RESEND_API_KEY not configured");
-
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const adminClient = createClient(supabaseUrl, serviceRoleKey);
+    const { apiKey: resendKey, fromEmail } = await getResendConfig(adminClient);
 
     const authHeader = req.headers.get("authorization");
     if (!authHeader) {
@@ -53,12 +52,18 @@ Deno.serve(async (req) => {
 
     const convertedBy = callerProfile?.name || caller.email || "Someone";
 
-    // TESTING MODE
-    const emails = ["adruvaadsagency@gmail.com"];
+    const { data: managers } = await adminClient
+      .from("profiles")
+      .select("email")
+      .in("role", ["owner", "admin"])
+      .eq("status", "active");
+
+    const profileEmails = (managers || []).map((m) => m.email).filter(Boolean) as string[];
+    const emails = profileEmails.length > 0 ? profileEmails : ["adruvaadsagency@gmail.com"];
 
     const resend = new Resend(resendKey);
     const { error: emailError } = await resend.emails.send({
-      from: "Adruva CRM <onboarding@resend.dev>",
+      from: fromEmail,
       to: emails,
       subject: `🎉 New Client Created: ${clientName}`,
       html: `

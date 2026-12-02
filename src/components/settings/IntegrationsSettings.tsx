@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Plus, Trash2, Eye, EyeOff, Loader2, Check, X, Power, PowerOff,
-  Globe, MessageSquare, BarChart3, CreditCard, Search, Zap,
+  Globe, MessageSquare, BarChart3, CreditCard, Search, Zap, Mail,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dialog";
 
 const PROVIDERS = [
+  { value: "resend", label: "Resend (Email)", icon: Mail, color: "text-rose-500" },
   { value: "whatsapp", label: "WhatsApp Business", icon: MessageSquare, color: "text-green-500" },
   { value: "google_ads", label: "Google Ads", icon: BarChart3, color: "text-blue-500" },
   { value: "meta_ads", label: "Meta Ads", icon: Globe, color: "text-indigo-500" },
@@ -227,7 +228,7 @@ export function IntegrationsSettings() {
                 type="password"
                 value={newApiKey}
                 onChange={(e) => setNewApiKey(e.target.value)}
-                placeholder="Paste your API key here"
+                placeholder={newProvider === "resend" ? "Paste Resend API key (re_...)" : "Paste your API key here"}
                 className="mt-1 h-9 border-border bg-muted/30 font-mono text-xs"
               />
             </div>

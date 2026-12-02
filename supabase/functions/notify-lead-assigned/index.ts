@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { Resend } from "npm:resend@4.0.0";
+import { getResendConfig } from "../_shared/resend.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -12,12 +13,10 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const resendKey = Deno.env.get("RESEND_API_KEY");
-    if (!resendKey) throw new Error("RESEND_API_KEY not configured");
-
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const adminClient = createClient(supabaseUrl, serviceRoleKey);
+    const { apiKey: resendKey, fromEmail } = await getResendConfig(adminClient);
 
     const authHeader = req.headers.get("authorization");
     if (!authHeader) {
@@ -53,12 +52,17 @@ Deno.serve(async (req) => {
 
     const assignedBy = callerProfile?.name || caller.email || "Someone";
 
-    // TESTING MODE: send only to verified email
-    const emails = ["adruvaadsagency@gmail.com"];
+    const { data: assigneeProfile } = await adminClient
+      .from("profiles")
+      .select("email")
+      .eq("id", assignedToId)
+      .maybeSingle();
+
+    const emails = assigneeProfile?.email ? [assigneeProfile.email] : ["adruvaadsagency@gmail.com"];
 
     const resend = new Resend(resendKey);
     const { error: emailError } = await resend.emails.send({
-      from: "Adruva CRM <onboarding@resend.dev>",
+      from: fromEmail,
       to: emails,
       subject: `Lead Assigned: ${leadName}`,
       html: `

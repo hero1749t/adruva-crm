@@ -80,25 +80,6 @@ export function ConvertToClientDialog({
     e.preventDefault();
     setSubmitting(true);
     try {
-      // Check if already converted
-      const { data: existing } = await supabase
-        .from("clients")
-        .select("id")
-        .eq("lead_id", lead.id)
-        .maybeSingle();
-
-      if (existing?.id) {
-        await supabase
-          .from("leads")
-          .update({ converted_client_id: existing.id, status: "lead_won" })
-          .eq("id", lead.id);
-        toast({ title: "Client already linked", description: "Opening existing client record." });
-        onConverted();
-        onOpenChange(false);
-        navigate(`/clients/${existing.id}`);
-        return;
-      }
-
       const handoffDossier = {
         company_and_url: `${lead.company_name || lead.name}${websiteUrl ? ` (${websiteUrl})` : ""}`,
         decision_maker: decisionMakerRole.trim(),
@@ -112,25 +93,51 @@ export function ConvertToClientDialog({
         handed_off_at: new Date().toISOString(),
       };
 
+      const clientPayload = {
+        client_name: lead.name,
+        company_name: lead.company_name || null,
+        email: lead.email,
+        phone: lead.phone,
+        assigned_manager: lead.assigned_to || null,
+        lead_id: lead.id,
+        source_lead_id: lead.id,
+        plan: planName.trim() || null,
+        monthly_payment: monthlyPayment ? Number(monthlyPayment) : null,
+        services: lead.service_interest || (offerBundle ? [offerBundle.trim()] : null),
+        source: lead.source || null,
+        business_type: lead.business_type || null,
+        status: "new",
+        start_date: new Date().toISOString().split("T")[0],
+        handoff_dossier: handoffDossier,
+      };
+
+      // Check if already converted
+      const { data: existing } = await supabase
+        .from("clients")
+        .select("id")
+        .eq("lead_id", lead.id)
+        .maybeSingle();
+
+      if (existing?.id) {
+        const { error: updateExistingError } = await supabase
+          .from("clients")
+          .update(clientPayload as any)
+          .eq("id", existing.id);
+        if (updateExistingError) throw updateExistingError;
+        await supabase
+          .from("leads")
+          .update({ converted_client_id: existing.id, status: "lead_won" })
+          .eq("id", lead.id);
+        toast({ title: "Client handoff dossier saved", description: "Opening client record." });
+        onConverted();
+        onOpenChange(false);
+        navigate(`/clients/${existing.id}`);
+        return;
+      }
+
       const { data: created, error: insertError } = await supabase
         .from("clients")
-        .insert({
-          client_name: lead.name,
-          company_name: lead.company_name || null,
-          email: lead.email,
-          phone: lead.phone,
-          assigned_manager: lead.assigned_to || null,
-          lead_id: lead.id,
-          source_lead_id: lead.id,
-          plan: planName.trim() || null,
-          monthly_payment: monthlyPayment ? Number(monthlyPayment) : null,
-          services: lead.service_interest || (offerBundle ? [offerBundle.trim()] : null),
-          source: lead.source || null,
-          business_type: lead.business_type || null,
-          status: "active",
-          start_date: new Date().toISOString().split("T")[0],
-          handoff_dossier: handoffDossier,
-        } as any)
+        .insert(clientPayload as any)
         .select("id")
         .single();
 

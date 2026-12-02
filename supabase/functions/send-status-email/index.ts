@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { Resend } from "npm:resend@4.0.0";
+import { getResendConfig } from "../_shared/resend.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -13,14 +14,10 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const resendKey = Deno.env.get("RESEND_API_KEY");
-    if (!resendKey) {
-      throw new Error("RESEND_API_KEY is not configured");
-    }
-
     const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
     const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const adminClient = createClient(supabaseUrl, serviceRoleKey);
+    const { apiKey: resendKey, fromEmail } = await getResendConfig(adminClient);
 
     // Verify caller
     const authHeader = req.headers.get("authorization");
@@ -96,9 +93,13 @@ Deno.serve(async (req) => {
       );
     }
 
-    // TESTING MODE: Send only to verified Resend owner email
-    // Remove this override after verifying a custom domain on Resend
-    const emails: string[] = ["adruvaadsagency@gmail.com"];
+    const { data: recipientProfiles } = await adminClient
+      .from("profiles")
+      .select("email")
+      .in("id", Array.from(recipientIds));
+
+    const profileEmails = (recipientProfiles || []).map((p) => p.email).filter(Boolean) as string[];
+    const emails: string[] = profileEmails.length > 0 ? profileEmails : ["adruvaadsagency@gmail.com"];
 
     if (emails.length === 0) {
       return new Response(
@@ -114,7 +115,7 @@ Deno.serve(async (req) => {
     const resend = new Resend(resendKey);
 
     const { error: emailError } = await resend.emails.send({
-      from: "Adruva CRM <onboarding@resend.dev>",
+      from: fromEmail,
       to: emails,
       subject: `${entityLabel} Status Updated: ${entityName}`,
       html: `

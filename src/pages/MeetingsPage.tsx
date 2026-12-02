@@ -69,7 +69,7 @@ const MeetingsPage = () => {
   const [priorityFilter, setPriorityFilter] = useState<string>("all");
   const [assignedFilter, setAssignedFilter] = useState<string>("all");
   const [pdfLead, setPdfLead] = useState<{ id: string; name: string; canEdit: boolean } | null>(null);
-  const [editingNotesId, setEditingNotesId] = useState<string | null>(null);
+  const [notesLead, setNotesLead] = useState<{ id: string; name: string; notes: string; canEdit: boolean } | null>(null);
   const [notesDraft, setNotesDraft] = useState("");
   const [pendingPriorityChange, setPendingPriorityChange] = useState<{
     leadId: string;
@@ -412,53 +412,25 @@ const MeetingsPage = () => {
                       )}
                     </td>
                     <td className="px-4 py-3 max-w-[220px]">
-                      {editingNotesId === lead.id ? (
-                        <div className="flex items-start gap-1">
-                          <Textarea
-                            value={notesDraft}
-                            onChange={(e) => setNotesDraft(e.target.value)}
-                            className="min-h-[56px] border-border bg-muted/30 text-xs"
-                            autoFocus
-                          />
-                          <div className="flex flex-col gap-1">
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              className="h-6 w-6 text-success"
-                              onClick={() => {
-                                updateMeetingLead.mutate({
-                                  leadId: lead.id,
-                                  updates: { meeting_notes: notesDraft.trim() || null },
-                                });
-                                setEditingNotesId(null);
-                              }}
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                            </Button>
-                            <Button
-                              size="icon"
-                              variant="ghost"
-                              className="h-6 w-6 text-destructive"
-                              onClick={() => setEditingNotesId(null)}
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={!canManageRow}
-                          onClick={() => {
-                            setEditingNotesId(lead.id);
-                            setNotesDraft(lead.meeting_notes || "");
-                          }}
-                          className="flex items-center gap-1.5 text-left text-xs text-muted-foreground hover:text-foreground"
-                        >
-                          <StickyNote className="h-3.5 w-3.5 shrink-0" />
-                          <span className="line-clamp-2">{lead.meeting_notes || "Add meeting notes..."}</span>
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNotesLead({
+                            id: lead.id,
+                            name: lead.name,
+                            notes: lead.meeting_notes || "",
+                            canEdit: canManageRow,
+                          });
+                          setNotesDraft(lead.meeting_notes || "");
+                        }}
+                        className="flex w-full items-start gap-1.5 rounded-md px-2 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
+                        title={lead.meeting_notes || "View / edit meeting notes"}
+                      >
+                        <StickyNote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                        <span className="line-clamp-2 break-words">
+                          {lead.meeting_notes || "Add meeting notes..."}
+                        </span>
+                      </button>
                     </td>
                     <td className="px-4 py-3">
                       {(() => {
@@ -552,6 +524,52 @@ const MeetingsPage = () => {
           </tbody>
         </table>
       </div>
+
+      <Dialog open={!!notesLead} onOpenChange={(open) => { if (!open) setNotesLead(null); }}>
+        <DialogContent className="border-border bg-card sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 font-display">
+              <StickyNote className="h-4 w-4 text-primary" />
+              Meeting Notes — {notesLead?.name}
+            </DialogTitle>
+            <DialogDescription>
+              Full discovery &amp; meeting summary. Notes stay linked to this lead cleanly without cluttering the table.
+            </DialogDescription>
+          </DialogHeader>
+          {notesLead && (
+            <div className="space-y-4">
+              <Textarea
+                rows={8}
+                value={notesDraft}
+                onChange={(e) => setNotesDraft(e.target.value)}
+                readOnly={!notesLead.canEdit}
+                placeholder="Write detailed meeting summary, objections, requirements, and next steps..."
+                className="min-h-[180px] border-border bg-muted/30 text-sm"
+              />
+              <div className="flex justify-end gap-2">
+                <Button type="button" variant="outline" onClick={() => setNotesLead(null)}>
+                  Close
+                </Button>
+                {notesLead.canEdit && (
+                  <Button
+                    type="button"
+                    disabled={updateMeetingLead.isPending}
+                    onClick={async () => {
+                      await updateMeetingLead.mutateAsync({
+                        leadId: notesLead.id,
+                        updates: { meeting_notes: notesDraft.trim() || null },
+                      });
+                      setNotesLead(null);
+                    }}
+                  >
+                    Save Notes
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!pdfLead} onOpenChange={(open) => { if (!open) setPdfLead(null); }}>
         <DialogContent className="border-border bg-card sm:max-w-lg">

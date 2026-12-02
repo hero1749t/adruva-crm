@@ -17,7 +17,6 @@ export const LEAD_STATUS_TABS: { key: "all" | LeadStatusKey; label: string }[] =
   { key: "new_lead", label: "New Lead" },
   { key: "in_progress", label: "In Progress" },
   { key: "lead_won", label: "Lead Won" },
-  { key: "rejected", label: "Rejected Leads" },
   { key: "lead_lost", label: "Lead Lost" },
 ];
 

@@ -115,10 +115,10 @@ const ClientsPage = () => {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-            {profile?.role === "owner" ? "Clients" : "My Clients"}
+            {isOwner || isAdmin ? "Clients" : "My Clients"}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {totalCount} {profile?.role === "owner" ? "" : "assigned "}client{totalCount !== 1 ? "s" : ""}
+            {totalCount} {isOwner || isAdmin ? "" : "assigned "}client{totalCount !== 1 ? "s" : ""}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -154,7 +154,7 @@ const ClientsPage = () => {
             <SelectItem value="critical">Critical (&lt;50)</SelectItem>
           </SelectContent>
         </Select>
-        {profile?.role === "owner" && (
+        {(isOwner || isAdmin) && (
           <Select value={assignedFilter} onValueChange={(v) => { setAssignedFilter(v); setPage(1); }}>
             <SelectTrigger className="h-9 w-44 border-border bg-muted/30 text-sm">
               <SelectValue placeholder="All Assigned" />

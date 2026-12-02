@@ -13,6 +13,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
+import { usePermissions } from "@/hooks/usePermissions";
 import { logActivity } from "@/hooks/useActivityLog";
 import { sendStatusEmail } from "@/lib/send-status-email";
 import { RejectLeadDialog, rejectLeadsWithCriteria } from "./RejectLeadDialog";
@@ -41,13 +42,6 @@ const COLUMNS = [
     color: "border-success",
     bgTint: "bg-success/[0.06]",
     countColor: "bg-success/20 text-success",
-  },
-  {
-    id: "rejected",
-    label: "Rejected Leads",
-    color: "border-orange-500/40",
-    bgTint: "bg-orange-500/[0.04]",
-    countColor: "bg-orange-500/20 text-orange-400",
   },
   {
     id: "lead_lost",
@@ -90,7 +84,8 @@ export default function LeadsKanbanView({ leads, isLoading }: Props) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { profile } = useAuth();
-  const canDrag = profile?.role === "owner" || profile?.role === "admin";
+  const { can, isOwner, isAdmin } = usePermissions();
+  const canDrag = isOwner || isAdmin || can("leads", "update");
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } })
@@ -136,7 +131,7 @@ export default function LeadsKanbanView({ leads, isLoading }: Props) {
 
   if (isLoading) {
     return (
-      <div className="grid grid-cols-6 gap-3">
+      <div className="grid grid-cols-4 gap-3">
         {COLUMNS.map((col) => (
           <div key={col.id} className={`space-y-3 rounded-xl border-t-2 ${col.color} ${col.bgTint} p-3`}>
             <div className="flex items-center justify-between">
@@ -158,7 +153,7 @@ export default function LeadsKanbanView({ leads, isLoading }: Props) {
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
         {COLUMNS.map((col) => (
           <KanbanColumn
             key={col.id}
