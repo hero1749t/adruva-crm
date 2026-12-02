@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { User } from "@supabase/supabase-js";
 
@@ -29,28 +29,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const inFlightProfileFetch = useRef<{ userId: string; promise: Promise<void> } | null>(null);
+
   const fetchProfile = async (userId: string, email?: string) => {
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("*")
-      .eq("id", userId)
-      .single();
-
-    if (error || !data) {
-      await supabase.auth.signOut();
-      setUser(null);
-      setProfile(null);
-      throw new Error("Profile not found");
+    if (inFlightProfileFetch.current?.userId === userId) {
+      return inFlightProfileFetch.current.promise;
     }
 
-    if (data.status === "inactive") {
-      await supabase.auth.signOut();
-      setUser(null);
-      setProfile(null);
-      throw new Error("Inactive account");
-    }
+    const promise = (async () => {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("*")
+        .eq("id", userId)
+        .single();
 
-    setProfile({ ...data, email, role: data.role as UserRole });
+      if (error || !data) {
+        await supabase.auth.signOut();
+        setUser(null);
+        setProfile(null);
+        throw new Error("Profile not found");
+      }
+
+      if (data.status === "inactive") {
+        await supabase.auth.signOut();
+        setUser(null);
+        setProfile(null);
+        throw new Error("Inactive account");
+      }
+
+      setProfile({ ...data, email, role: data.role as UserRole });
+    })().finally(() => {
+      if (inFlightProfileFetch.current?.userId === userId) {
+        inFlightProfileFetch.current = null;
+      }
+    });
+
+    inFlightProfileFetch.current = { userId, promise };
+    return promise;
   };
 
   useEffect(() => {

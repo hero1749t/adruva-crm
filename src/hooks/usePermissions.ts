@@ -396,6 +396,7 @@ export function useCustomRoles() {
   return useQuery({
     queryKey: ["custom-roles"],
     enabled: !!user?.id,
+    staleTime: 5 * 60 * 1000,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("custom_roles")
