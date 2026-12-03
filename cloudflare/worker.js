@@ -11,7 +11,7 @@ function isAllowedOrigin(origin) {
 function corsHeaders(request) {
   const origin = request.headers.get("origin") || "";
   const headers = {
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "authorization, content-type",
     Vary: "Origin",
   };
@@ -76,7 +76,7 @@ async function verifyCaller(env, authHeader) {
 
 async function getResendConfig(env, authHeader) {
   let apiKey = (env.RESEND_API_KEY || "").trim();
-  let fromEmail = "Adruva Solution <onboarding@resend.dev>";
+  let fromEmail = "Adruva CRM <noreply@adruvawebtest.online>";
 
   const intResp = await supabaseRest(
     env,
@@ -346,6 +346,132 @@ async function handleWeeklyReport(request, env) {
   return jsonResponse(request, 200, { success: true, sent });
 }
 
+function normalizeR2Key(rawPath) {
+  const stripped = String(rawPath || "").replace(/^r2:/, "").replace(/^\/+/, "");
+  if (!stripped || stripped.includes("..")) return null;
+  return stripped;
+}
+
+async function sendResendEmail(apiKey, fromEmail, toList, subject, html) {
+  const resp = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ from: fromEmail, to: toList, subject, html }),
+  });
+  const data = await resp.json().catch(() => ({}));
+  return { ok: resp.ok, status: resp.status, data };
+}
+
+async function handleFileUpload(request, env) {
+  if (!env.R2_BUCKET) return jsonResponse(request, 500, { error: "R2_BUCKET binding is missing" });
+  const authHeader = request.headers.get("authorization") || "";
+  const caller = await verifyCaller(env, authHeader);
+  if (!caller.ok) return jsonResponse(request, caller.status, { error: caller.error });
+
+  const formData = await request.formData().catch(() => null);
+  const file = formData?.get("file");
+  const leadId = String(formData?.get("leadId") || "").trim();
+  if (!file || typeof file === "string" || !leadId || leadId.includes("..") || leadId.includes("/")) {
+    return jsonResponse(request, 400, { error: "Valid PDF file and leadId are required" });
+  }
+  const safeName = String(file.name || "document.pdf").replace(/[^a-zA-Z0-9._-]/g, "_");
+  const key = `leads/${leadId}/${Date.now()}-${safeName}`;
+  await env.R2_BUCKET.put(key, await file.arrayBuffer(), {
+    httpMetadata: { contentType: file.type || "application/pdf" },
+    customMetadata: { leadId, originalName: file.name || safeName, uploadedBy: caller.user.id },
+  });
+
+  return jsonResponse(request, 200, { path: `r2:${key}`, fileName: file.name || safeName, size: file.size || null });
+}
+
+async function handleFileView(request, env, url) {
+  if (!env.R2_BUCKET) return jsonResponse(request, 500, { error: "R2_BUCKET binding is missing" });
+  const authHeader = request.headers.get("authorization") || "";
+  const caller = await verifyCaller(env, authHeader);
+  if (!caller.ok) return jsonResponse(request, caller.status, { error: caller.error });
+
+  const key = normalizeR2Key(url.searchParams.get("path"));
+  if (!key) return jsonResponse(request, 400, { error: "Invalid file path" });
+
+  const obj = await env.R2_BUCKET.get(key);
+  if (!obj) return jsonResponse(request, 404, { error: "File not found in R2" });
+
+  const fileName = (url.searchParams.get("name") || key.split("/").pop() || "document.pdf").replace(/["\r\n]/g, "_");
+  const download = url.searchParams.get("download") === "1";
+  return new Response(obj.body, {
+    status: 200,
+    headers: {
+      ...corsHeaders(request),
+      "Content-Type": obj.httpMetadata?.contentType || "application/pdf",
+      "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${fileName}"`,
+      "Cache-Control": "private, max-age=300",
+    },
+  });
+}
+
+async function handleFileDelete(request, env, url) {
+  if (!env.R2_BUCKET) return jsonResponse(request, 500, { error: "R2_BUCKET binding is missing" });
+  const authHeader = request.headers.get("authorization") || "";
+  const caller = await verifyCaller(env, authHeader);
+  if (!caller.ok) return jsonResponse(request, caller.status, { error: caller.error });
+
+  const key = normalizeR2Key(url.searchParams.get("path"));
+  if (!key) return jsonResponse(request, 400, { error: "Invalid file path" });
+
+  await env.R2_BUCKET.delete(key);
+  return jsonResponse(request, 200, { ok: true, deleted: key });
+}
+
+async function handleNotify(request, env) {
+  const authHeader = request.headers.get("authorization") || "";
+  const caller = await verifyCaller(env, authHeader);
+  if (!caller.ok) return jsonResponse(request, caller.status, { error: caller.error });
+
+  const { apiKey, fromEmail } = await getResendConfig(env, authHeader);
+  if (!apiKey) return jsonResponse(request, 400, { error: "Resend API key is not configured" });
+
+  const body = await request.json().catch(() => ({}));
+  const event = String(body.event || "").trim();
+  const targetUserId = body.assignedToId || body.assignedTo || null;
+
+  let recipients = [];
+  if (targetUserId) {
+    const profRes = await supabaseRest(env, authHeader, `profiles?id=eq.${encodeURIComponent(targetUserId)}&select=email,name`);
+    const rows = profRes.ok ? await profRes.json() : [];
+    if (rows?.[0]?.email) recipients = [rows[0].email];
+  }
+  if (recipients.length === 0 && event === "notify-client-created") {
+    const ownersRes = await supabaseRest(env, authHeader, "profiles?role=in.(owner,admin)&status=eq.active&select=email");
+    const rows = ownersRes.ok ? await ownersRes.json() : [];
+    recipients = (rows || []).map((r) => r.email).filter(Boolean);
+  }
+  if (recipients.length === 0) {
+    return jsonResponse(request, 200, { success: true, skipped: "No target email found" });
+  }
+
+  let subject = "Adruva CRM Notification";
+  let htmlBody = "<p>CRM notification update.</p>";
+  if (event === "notify-lead-assigned") {
+    subject = `Lead Assigned: ${body.leadName || "Lead"}`;
+    htmlBody = `<p>Hi ${body.assignedToName || "there"},</p><p>Lead <strong>${body.leadName || ""}</strong> has been assigned to you in Adruva CRM.</p>`;
+  } else if (event === "notify-task-assigned") {
+    subject = `Task Assigned: ${body.taskTitle || "Task"}`;
+    htmlBody = `<p>Hi ${body.assignedToName || "there"},</p><p>Task <strong>${body.taskTitle || ""}</strong>${body.clientName ? ` for <strong>${body.clientName}</strong>` : ""} has been assigned to you.${body.deadline ? ` Deadline: ${body.deadline}.` : ""}</p>`;
+  } else if (event === "notify-client-created") {
+    subject = `New Client Onboarded: ${body.clientName || "Client"}`;
+    htmlBody = `<p>Client <strong>${body.clientName || ""}</strong>${body.companyName ? ` (${body.companyName})` : ""} has been created in Adruva CRM.</p>`;
+  } else if (event === "send-status-email") {
+    subject = `Status Updated: ${body.entityName || body.entity || "Record"} → ${body.newStatus || ""}`;
+    htmlBody = `<p><strong>${body.entityName || body.entity}</strong> status changed from <code>${body.oldStatus || ""}</code> to <code>${body.newStatus || ""}</code>.</p>`;
+  }
+
+  const sendRes = await sendResendEmail(apiKey, fromEmail, recipients, subject, `<div style="font-family:sans-serif;line-height:1.5">${htmlBody}<p style="color:#64748b;font-size:12px">Sent from Adruva CRM (crm.adruvawebtest.online)</p></div>`);
+  if (!sendRes.ok) {
+    return jsonResponse(request, 502, { error: sendRes.data?.message || "Resend rejected notification email" });
+  }
+  return jsonResponse(request, 200, { success: true, to: recipients, emailId: sendRes.data?.id || null });
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") {
@@ -361,6 +487,18 @@ export default {
     }
     if (url.pathname === "/api/weekly-report" && request.method === "POST") {
       return handleWeeklyReport(request, env);
+    }
+    if (url.pathname === "/api/notify" && request.method === "POST") {
+      return handleNotify(request, env);
+    }
+    if (url.pathname === "/api/files/upload" && request.method === "POST") {
+      return handleFileUpload(request, env);
+    }
+    if (url.pathname === "/api/files/view" && request.method === "GET") {
+      return handleFileView(request, env, url);
+    }
+    if (url.pathname === "/api/files" && request.method === "DELETE") {
+      return handleFileDelete(request, env, url);
     }
     if (env.ASSETS) {
       return env.ASSETS.fetch(request);

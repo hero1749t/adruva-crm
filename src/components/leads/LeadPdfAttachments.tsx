@@ -61,28 +61,65 @@ export function LeadPdfAttachments({
 
   const uploadMutation = useMutation({
     mutationFn: async (files: FileList) => {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
       const uploaded: string[] = [];
+
       for (const file of Array.from(files)) {
         if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
           throw new Error(`"${file.name}" is not a PDF file`);
         }
-        const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-        const filePath = `${leadId}/${Date.now()}-${safeName}`;
-        const { error: uploadError } = await supabase.storage
-          .from("lead-pdfs")
-          .upload(filePath, file, { contentType: "application/pdf", upsert: false });
-        if (uploadError) throw uploadError;
+
+        let storedPath = "";
+        let uploadedToR2 = false;
+        if (accessToken) {
+          const formData = new FormData();
+          formData.append("leadId", leadId);
+          formData.append("file", file);
+          try {
+            const resp = await fetch("/api/files/upload", {
+              method: "POST",
+              headers: { Authorization: `Bearer ${accessToken}` },
+              body: formData,
+            });
+            if (resp.ok) {
+              const payload = await resp.json();
+              if (payload?.path) {
+                storedPath = payload.path;
+                uploadedToR2 = true;
+              }
+            }
+          } catch {
+            // Fall through to Supabase Storage fallback when Worker route is unavailable
+          }
+        }
+
+        if (!uploadedToR2) {
+          const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+          storedPath = `${leadId}/${Date.now()}-${safeName}`;
+          const { error: uploadError } = await supabase.storage
+            .from("lead-pdfs")
+            .upload(storedPath, file, { contentType: "application/pdf", upsert: false });
+          if (uploadError) throw uploadError;
+        }
 
         const { error: dbError } = await supabase.from("lead_attachments").insert({
           lead_id: leadId,
           file_name: file.name,
-          file_path: filePath,
+          file_path: storedPath,
           file_size: file.size,
           mime_type: "application/pdf",
           uploaded_by: profile?.id || null,
         });
         if (dbError) {
-          await supabase.storage.from("lead-pdfs").remove([filePath]);
+          if (storedPath.startsWith("r2:") && accessToken) {
+            await fetch(`/api/files?path=${encodeURIComponent(storedPath)}`, {
+              method: "DELETE",
+              headers: { Authorization: `Bearer ${accessToken}` },
+            }).catch(() => undefined);
+          } else {
+            await supabase.storage.from("lead-pdfs").remove([storedPath]);
+          }
           throw dbError;
         }
         uploaded.push(file.name);
@@ -107,7 +144,18 @@ export function LeadPdfAttachments({
 
   const deleteMutation = useMutation({
     mutationFn: async (att: LeadAttachment) => {
-      await supabase.storage.from("lead-pdfs").remove([att.file_path]);
+      if (att.file_path.startsWith("r2:")) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const accessToken = sessionData.session?.access_token;
+        if (accessToken) {
+          await fetch(`/api/files?path=${encodeURIComponent(att.file_path)}`, {
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${accessToken}` },
+          });
+        }
+      } else {
+        await supabase.storage.from("lead-pdfs").remove([att.file_path]);
+      }
       const { error } = await supabase.from("lead_attachments").delete().eq("id", att.id);
       if (error) throw error;
       logActivity({
@@ -130,6 +178,29 @@ export function LeadPdfAttachments({
   const handleOpenOrDownload = async (att: LeadAttachment, download: boolean) => {
     setOpeningId(att.id);
     try {
+      if (att.file_path.startsWith("r2:")) {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const accessToken = sessionData.session?.access_token;
+        if (!accessToken) throw new Error("Please sign in again to access PDFs.");
+        const resp = await fetch(
+          `/api/files/view?path=${encodeURIComponent(att.file_path)}&download=${download ? "1" : "0"}&name=${encodeURIComponent(att.file_name)}`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        if (!resp.ok) throw new Error("Failed to fetch PDF from R2");
+        const blob = await resp.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        if (download) {
+          const link = document.createElement("a");
+          link.href = blobUrl;
+          link.download = att.file_name;
+          link.click();
+        } else {
+          window.open(blobUrl, "_blank", "noopener,noreferrer");
+        }
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+        return;
+      }
+
       const { data, error } = await supabase.storage
         .from("lead-pdfs")
         .createSignedUrl(att.file_path, 3600, download ? { download: att.file_name } : undefined);

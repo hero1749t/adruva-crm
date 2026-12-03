@@ -551,7 +551,44 @@ const LeadsPage = () => {
               <Button variant="outline" size="sm" className="gap-2" onClick={() => setImportOpen(true)}>
                 <Upload className="h-4 w-4" /> <span className="hidden sm:inline">Import</span>
               </Button>
-              <Button variant="outline" size="sm" className="gap-2" onClick={() => exportLeadsCsv(leads, customFieldDefs, customFieldValues)}>
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-2"
+                onClick={async () => {
+                  let exportQuery = supabase
+                    .from("leads")
+                    .select("*, profiles!leads_assigned_to_fkey(name)")
+                    .eq("is_deleted", false)
+                    .neq("status", "rejected")
+                    .or("moved_to_meeting.is.null,moved_to_meeting.eq.false")
+                    .order("created_at", { ascending: false })
+                    .limit(1000);
+                  if (visibilityMode === "own_only" && profile?.id) {
+                    exportQuery = exportQuery.eq("assigned_to", profile.id);
+                  } else if (visibilityMode === "own_or_unassigned" && profile?.id) {
+                    exportQuery = exportQuery.or(`assigned_to.eq.${profile.id},assigned_to.is.null`);
+                  }
+                  if (statusFilter !== "all") exportQuery = exportQuery.eq("status", statusFilter as any);
+                  if (priorityFilter !== "all") {
+                    exportQuery = priorityFilter === "unset"
+                      ? exportQuery.is("priority_tier", null)
+                      : exportQuery.eq("priority_tier", priorityFilter);
+                  }
+                  if (visibilityMode === "all" && assignedFilter !== "all") {
+                    exportQuery = assignedFilter === "unassigned"
+                      ? exportQuery.is("assigned_to", null)
+                      : exportQuery.eq("assigned_to", assignedFilter);
+                  }
+                  if (debouncedSearch) {
+                    exportQuery = exportQuery.or(`name.ilike.%${debouncedSearch}%,email.ilike.%${debouncedSearch}%,phone.ilike.%${debouncedSearch}%,company_name.ilike.%${debouncedSearch}%`);
+                  }
+                  const { data: allRows } = await exportQuery;
+                  const rowsToExport = allRows && allRows.length > 0 ? allRows : leads;
+                  exportLeadsCsv(rowsToExport, customFieldDefs, customFieldValues);
+                  toast({ title: `Exported ${rowsToExport.length} lead(s)` });
+                }}
+              >
                 <Download className="h-4 w-4" /> <span className="hidden sm:inline">Export</span>
               </Button>
               <Button size="sm" className="gap-2" onClick={() => setDrawerOpen(true)}>
