@@ -5,6 +5,7 @@ export default defineConfig({
     name: "adruva-crm",
     compatibilityDate: "2026-12-01",
     entrypoint: "./cloudflare/worker.js",
+    domains: ["crm.adruvawebtest.online"],
     assets: {
       htmlHandling: "auto-trailing-slash",
       notFoundHandling: "single-page-application",

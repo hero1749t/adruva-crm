@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search, Plus, Download, Upload, ChevronLeft, ChevronRight, Trash2, UserPlus, X, ArrowUpDown, LayoutGrid, List, CalendarCheck, FileText } from "lucide-react";
+import { Search, Plus, Download, Upload, ChevronLeft, ChevronRight, Trash2, UserPlus, X, ArrowUpDown, LayoutGrid, List, CalendarCheck, FileText, UserX } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
@@ -502,6 +502,29 @@ const LeadsPage = () => {
                 </Button>
               );
             })()}
+            {can("leads", "update") && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-2 border-orange-500/40 bg-orange-500/10 text-orange-400 hover:bg-orange-500/20 hover:text-orange-300"
+                disabled={rejectMutation.isPending}
+                onClick={() => {
+                  const targetLeads = leads.filter((l) => selected.has(l.id));
+                  if (targetLeads.length === 0) return;
+                  setPendingRejectLeads(
+                    targetLeads.map((l) => ({
+                      id: l.id,
+                      name: l.name,
+                      status: l.status,
+                      assigned_to: l.assigned_to,
+                    }))
+                  );
+                }}
+              >
+                <UserX className="h-4 w-4" />
+                Move to Rejected ({selected.size})
+              </Button>
+            )}
             {isOwnerOrAdmin && (
               <>
                 <Button variant="outline" size="sm" className="gap-2" onClick={() => setStatusDialogOpen(true)}>
@@ -760,9 +783,11 @@ const LeadsPage = () => {
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            {Object.entries(LEAD_STATUS_CONFIG).map(([key, config]) => (
-                              <SelectItem key={key} value={key}>{config.label}</SelectItem>
-                            ))}
+                            {Object.entries(LEAD_STATUS_CONFIG)
+                              .filter(([key]) => key !== "rejected")
+                              .map(([key, config]) => (
+                                <SelectItem key={key} value={key}>{config.label}</SelectItem>
+                              ))}
                           </SelectContent>
                         </Select>
                       ) : (
@@ -868,14 +893,16 @@ const LeadsPage = () => {
           <Select value={bulkStatus} onValueChange={setBulkStatus}>
             <SelectTrigger className="w-full border-border"><SelectValue placeholder="Select status" /></SelectTrigger>
             <SelectContent>
-              {Object.entries(LEAD_STATUS_CONFIG).map(([key, config]) => (
-                <SelectItem key={key} value={key}>
-                  <div className="flex items-center gap-2">
-                    <span className={cn("h-2 w-2 rounded-full", config.color.split(" ")[0])} />
-                    {config.label}
-                  </div>
-                </SelectItem>
-              ))}
+              {Object.entries(LEAD_STATUS_CONFIG)
+                .filter(([key]) => key !== "rejected")
+                .map(([key, config]) => (
+                  <SelectItem key={key} value={key}>
+                    <div className="flex items-center gap-2">
+                      <span className={cn("h-2 w-2 rounded-full", config.color.split(" ")[0])} />
+                      {config.label}
+                    </div>
+                  </SelectItem>
+                ))}
             </SelectContent>
           </Select>
           <AlertDialogFooter>

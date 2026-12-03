@@ -16,7 +16,7 @@ import { PriorityTierChangeDialog, updateLeadPriorityWithReason } from "@/compon
 import { RejectLeadDialog, rejectLeadsWithCriteria } from "@/components/leads/RejectLeadDialog";
 import {
   ArrowLeft, Phone, Mail, Building2, Globe, StickyNote,
-  Check, X, Pencil, MessageSquare, Calendar, FileText, Send, Loader2, Trash2, CalendarCheck, Link2, Sparkles, ExternalLink,
+  Check, X, Pencil, MessageSquare, Calendar, FileText, Send, Loader2, Trash2, CalendarCheck, Link2, Sparkles, ExternalLink, UserX,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -448,6 +448,16 @@ const LeadDetailPage = () => {
               </Button>
             ) : null
           )}
+          {canManageLead && lead.status !== "rejected" && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5 border-orange-500/40 bg-orange-500/10 text-orange-400 hover:bg-orange-500/20 hover:text-orange-300"
+              onClick={() => setRejectDialogOpen(true)}
+            >
+              <UserX className="h-4 w-4" /> Move to Rejected
+            </Button>
+          )}
           {isOwner && (
             <Button variant="outline" size="sm" className="gap-2 border-destructive/30 text-destructive hover:bg-destructive/10" onClick={() => setDeleteDialogOpen(true)}>
               <Trash2 className="h-4 w-4" /> Delete
@@ -485,9 +495,11 @@ const LeadDetailPage = () => {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {Object.entries(LEAD_STATUS_CONFIG).map(([key, conf]) => (
-                      <SelectItem key={key} value={key}>{conf.label}</SelectItem>
-                    ))}
+                    {Object.entries(LEAD_STATUS_CONFIG)
+                      .filter(([key]) => key !== "rejected")
+                      .map(([key, conf]) => (
+                        <SelectItem key={key} value={key}>{conf.label}</SelectItem>
+                      ))}
                   </SelectContent>
                 </Select>
               </div>
