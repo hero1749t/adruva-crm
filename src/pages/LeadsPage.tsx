@@ -29,6 +29,7 @@ import { useToast } from "@/hooks/use-toast";
 import { logActivity } from "@/hooks/useActivityLog";
 import { sendStatusEmail } from "@/lib/send-status-email";
 import { notifyLeadAssigned } from "@/lib/email-notifications";
+import { notifyLeadAssignmentInApp } from "@/lib/in-app-notifications";
 import NewLeadDrawer from "@/components/NewLeadDrawer";
 import ImportLeadsDialog from "@/components/ImportLeadsDialog";
 import LeadsKanbanView from "@/components/leads/LeadsKanbanView";
@@ -354,26 +355,37 @@ const LeadsPage = () => {
   const bulkAssign = useMutation({
     mutationFn: async () => {
       const ids = Array.from(selected);
+      const nextAssignee = bulkAssignTo === "unassigned" || !bulkAssignTo ? null : bulkAssignTo;
       const { error } = await supabase
         .from("leads")
-        .update({ assigned_to: bulkAssignTo || null })
+        .update({ assigned_to: nextAssignee })
         .in("id", ids);
       if (error) throw error;
-      const assigneeName = teamMembers.find((m) => m.id === bulkAssignTo)?.name || "Unassigned";
+      const assigneeName = teamMembers.find((m) => m.id === nextAssignee)?.name || "Unassigned";
       for (const id of ids) {
         const lead = leads.find((l) => l.id === id);
         logActivity({ entity: "lead", entityId: id, action: "assigned", metadata: { name: lead?.name, to: assigneeName } });
       }
-      if (bulkAssignTo) {
+      if (nextAssignee) {
         for (const id of ids) {
           const lead = leads.find((l) => l.id === id);
-          notifyLeadAssigned({ leadName: lead?.name || "", assignedToId: bulkAssignTo, assignedToName: assigneeName });
+          notifyLeadAssignmentInApp({
+            leadName: lead?.name || "",
+            assignedToId: nextAssignee,
+            assignedToName: assigneeName,
+          });
+          notifyLeadAssigned({ leadName: lead?.name || "", assignedToId: nextAssignee, assignedToName: assigneeName });
         }
       }
     },
     onSuccess: () => {
       invalidateLeadRelatedQueries(queryClient);
-      toast({ title: `${selected.size} lead(s) reassigned` });
+      toast({
+        title:
+          bulkAssignTo === "unassigned"
+            ? `${selected.size} lead(s) unassigned`
+            : `${selected.size} lead(s) reassigned`,
+      });
       clearSelection();
       setAssignDialogOpen(false);
       setBulkAssignTo("");
@@ -778,7 +790,14 @@ const LeadsPage = () => {
                               return;
                             }
                             invalidateLeadRelatedQueries(queryClient);
+                            queryClient.invalidateQueries({ queryKey: ["lead-activities", lead.id] });
                             logActivity({ entity: "lead", entityId: lead.id, action: "status_changed", metadata: { name: lead.name, from: oldStatus, to: v } });
+                            void supabase.from("lead_activities").insert({
+                              lead_id: lead.id,
+                              type: "note",
+                              content: `Status changed from ${getLeadStatusConfig(oldStatus).label} to ${getLeadStatusConfig(v).label}`,
+                              created_by: profile?.id || null,
+                            });
                             sendStatusEmail({ entity: "lead", entityName: lead.name, oldStatus, newStatus: v, assignedTo: lead.assigned_to });
                           }}
                         >
@@ -808,7 +827,53 @@ const LeadsPage = () => {
                         <span className="text-xs text-muted-foreground/60">—</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-muted-foreground">{assignedName}</td>
+                    <td className="px-4 py-3 text-muted-foreground" onClick={(e) => e.stopPropagation()}>
+                      {isOwnerOrAdmin ? (
+                        <Select
+                          value={lead.assigned_to || "unassigned"}
+                          disabled={updateLead.isPending}
+                          onValueChange={async (v) => {
+                            const nextAssignee = v === "unassigned" ? null : v;
+                            if (nextAssignee === (lead.assigned_to || null)) return;
+                            await updateLead.mutateAsync({
+                              leadId: lead.id,
+                              updates: { assigned_to: nextAssignee },
+                            });
+                            const member = teamMembers.find((m) => m.id === nextAssignee);
+                            logActivity({
+                              entity: "lead",
+                              entityId: lead.id,
+                              action: "assigned",
+                              metadata: { name: lead.name, to: member?.name || "Unassigned" },
+                            });
+                            if (nextAssignee) {
+                              notifyLeadAssignmentInApp({
+                                leadName: lead.name,
+                                assignedToId: nextAssignee,
+                                assignedToName: member?.name,
+                              });
+                              notifyLeadAssigned({
+                                leadName: lead.name,
+                                assignedToId: nextAssignee,
+                                assignedToName: member?.name,
+                              });
+                            }
+                          }}
+                        >
+                          <SelectTrigger className="h-8 w-40 border-border bg-muted/30 text-xs text-foreground">
+                            <SelectValue>{assignedName}</SelectValue>
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="unassigned">Unassigned</SelectItem>
+                            {teamMembers.map((m) => (
+                              <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        assignedName
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-muted-foreground">{lead.created_at ? new Date(lead.created_at).toLocaleDateString() : "—"}</td>
                     {customFieldDefs.map((def) => (
                       <td key={def.id} className="px-4 py-3 text-muted-foreground" onClick={(e) => e.stopPropagation()}>
@@ -860,6 +925,7 @@ const LeadsPage = () => {
           <Select value={bulkAssignTo} onValueChange={setBulkAssignTo}>
             <SelectTrigger className="w-full border-border"><SelectValue placeholder="Select team member" /></SelectTrigger>
             <SelectContent>
+              <SelectItem value="unassigned">Unassigned</SelectItem>
               {teamMembers.map((m) => (<SelectItem key={m.id} value={m.id}>{m.name} ({m.role})</SelectItem>))}
             </SelectContent>
           </Select>

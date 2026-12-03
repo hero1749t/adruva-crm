@@ -150,6 +150,14 @@ const LeadDetailPage = () => {
           },
         });
         logActivity({ entity: "lead", entityId: id!, action: "status_changed", metadata: { name: lead?.name, to: updates.status } });
+        void supabase.from("lead_activities").insert({
+          lead_id: id!,
+          type: "note",
+          content: `Status changed from ${getLeadStatusConfig(oldStatus).label} to ${getLeadStatusConfig(updates.status as string).label}`,
+          created_by: profile?.id || null,
+        }).then(() => {
+          queryClient.invalidateQueries({ queryKey: ["lead-activities", id] });
+        });
         sendStatusEmail({ entity: "lead", entityName: lead?.name || "", oldStatus, newStatus: updates.status as string, assignedTo: lead?.assigned_to });
         // If lead_won, notify about client creation
         if (updates.status === "lead_won") {
@@ -165,18 +173,40 @@ const LeadDetailPage = () => {
             assignedManager: managerName,
           });
         }
-      } else if (updates.assigned_to && updates.assigned_to !== lead?.assigned_to) {
-        const member = teamMembers.find((m) => m.id === updates.assigned_to);
-        logActivity({ entity: "lead", entityId: id!, action: "assigned", metadata: { name: lead?.name, to: member?.name } });
-        notifyLeadAssignmentInApp({
-          leadName: lead?.name || "",
-          assignedToId: updates.assigned_to as string,
-          assignedToName: member?.name,
+      } else if ("assigned_to" in updates && updates.assigned_to !== (lead?.assigned_to ?? null)) {
+        const nextAssignee = updates.assigned_to as string | null;
+        const member = nextAssignee ? teamMembers.find((m) => m.id === nextAssignee) : null;
+        const assigneeLabel = member?.name || "Unassigned";
+        logActivity({ entity: "lead", entityId: id!, action: "assigned", metadata: { name: lead?.name, to: assigneeLabel } });
+        void supabase.from("lead_activities").insert({
+          lead_id: id!,
+          type: "note",
+          content: nextAssignee ? `Assigned to ${assigneeLabel}` : "Lead unassigned",
+          created_by: profile?.id || null,
+        }).then(() => {
+          queryClient.invalidateQueries({ queryKey: ["lead-activities", id] });
         });
-        notifyLeadAssigned({
-          leadName: lead?.name || "",
-          assignedToId: updates.assigned_to as string,
-          assignedToName: member?.name,
+        if (nextAssignee) {
+          notifyLeadAssignmentInApp({
+            leadName: lead?.name || "",
+            assignedToId: nextAssignee,
+            assignedToName: member?.name,
+          });
+          notifyLeadAssigned({
+            leadName: lead?.name || "",
+            assignedToId: nextAssignee,
+            assignedToName: member?.name,
+          });
+        }
+      } else if (updates.moved_to_meeting) {
+        logActivity({ entity: "lead", entityId: id!, action: "moved_to_meeting", metadata: { name: lead?.name } });
+        void supabase.from("lead_activities").insert({
+          lead_id: id!,
+          type: "meeting",
+          content: "Lead moved to Meeting tab",
+          created_by: profile?.id || null,
+        }).then(() => {
+          queryClient.invalidateQueries({ queryKey: ["lead-activities", id] });
         });
       } else {
         logActivity({ entity: "lead", entityId: id!, action: "updated", metadata: { name: lead?.name } });
