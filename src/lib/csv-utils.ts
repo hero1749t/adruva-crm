@@ -364,6 +364,41 @@ export function exportLeadsCsv(
   URL.revokeObjectURL(url);
 }
 
+/** Export rejected leads with their 5-point reasons and notes for marketing workflows. */
+export function exportRejectedLeadsCsv(leads: any[]) {
+  const headers = [
+    "name",
+    "email",
+    "phone",
+    "company_name",
+    "priority_tier",
+    "rejection_reasons",
+    "rejection_notes",
+    "rejected_at",
+    "website_url",
+    "source_url",
+  ];
+  const headerRow = headers.map((h) => escapeCsvField(h)).join(",");
+  const rows = leads.map((lead) =>
+    headers
+      .map((h) => {
+        const val = lead[h];
+        if (Array.isArray(val)) return escapeCsvField(val.join("; "));
+        return escapeCsvField(String(val ?? ""));
+      })
+      .join(",")
+  );
+  const csv = [headerRow, ...rows].join("\n");
+
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `rejected-leads-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 export function exportClientsCsv(
   clients: any[],
   customFieldDefs: CustomFieldDef[] = [],
@@ -562,18 +597,24 @@ export async function importLeadsCsv(
     new Set(validLeads.map((lead) => lead.phone).filter((v) => v && !isGenericPlaceholderContact(v)))
   );
   const existingLeadLookup = new Set<string>();
+  const softDeletedEmailToId = new Map<string, string>();
 
   const LOOKUP_CHUNK = 50;
   for (let i = 0; i < existingEmails.length; i += LOOKUP_CHUNK) {
     const emailChunk = existingEmails.slice(i, i + LOOKUP_CHUNK);
     const { data, error } = await supabase
       .from("leads")
-      .select("email")
-      .eq("is_deleted", false)
+      .select("id, email, is_deleted")
       .in("email", emailChunk);
     if (error) throw error;
     for (const lead of data || []) {
-      if (lead.email) existingLeadLookup.add(`email:${lead.email.toLowerCase()}`);
+      if (!lead.email) continue;
+      const key = lead.email.toLowerCase();
+      if (lead.is_deleted) {
+        softDeletedEmailToId.set(key, lead.id);
+      } else {
+        existingLeadLookup.add(`email:${key}`);
+      }
     }
   }
   for (let i = 0; i < existingPhones.length; i += LOOKUP_CHUNK) {
@@ -617,13 +658,66 @@ export async function importLeadsCsv(
     return result;
   }
 
-  // Batch insert in chunks of 50
+  const insertRows: { lead: Record<string, any>; cfValues: { defId: string; value: string }[] }[] = [];
+  const restoreRows: { id: string; lead: Record<string, any>; cfValues: { defId: string; value: string }[] }[] = [];
+
+  for (let idx = 0; idx < filteredLeads.length; idx++) {
+    const lead = filteredLeads[idx];
+    const cfValues = filteredCustomValues[idx] || [];
+    const softDeletedId = lead.email ? softDeletedEmailToId.get(lead.email.toLowerCase()) : undefined;
+    if (softDeletedId) {
+      restoreRows.push({
+        id: softDeletedId,
+        lead: {
+          ...lead,
+          is_deleted: false,
+          moved_to_meeting: false,
+          moved_to_meeting_at: null,
+          rejection_reasons: null,
+          rejection_notes: null,
+          rejected_at: null,
+          rejected_by: null,
+        },
+        cfValues,
+      });
+    } else {
+      insertRows.push({ lead, cfValues });
+    }
+  }
+
+  const upsertCustomValues = async (leadId: string, cfValues: { defId: string; value: string }[]) => {
+    if (cfValues.length === 0) return;
+    const cfInserts = cfValues.map((cf) => ({
+      entity_type: "lead",
+      entity_id: leadId,
+      field_definition_id: cf.defId,
+      value: cf.value,
+    }));
+    const { error } = await supabase
+      .from("custom_field_values")
+      .upsert(cfInserts, { onConflict: "field_definition_id,entity_id" });
+    if (error && !isMissingRelationError(error, "custom_field_values")) {
+      throw error;
+    }
+  };
+
+  for (const item of restoreRows) {
+    const { error } = await supabase.from("leads").update(item.lead as any).eq("id", item.id);
+    if (error) {
+      result.errors.push({ row: 0, message: `Re-import failed for ${item.lead.email}: ${error.message}` });
+    } else {
+      result.success += 1;
+      await upsertCustomValues(item.id, item.cfValues);
+    }
+  }
+
+  // Batch insert fresh leads in chunks of 50
   const CHUNK_SIZE = 50;
-  for (let i = 0; i < filteredLeads.length; i += CHUNK_SIZE) {
-    const chunk = filteredLeads.slice(i, i + CHUNK_SIZE);
+  for (let i = 0; i < insertRows.length; i += CHUNK_SIZE) {
+    const chunk = insertRows.slice(i, i + CHUNK_SIZE);
     const { data: inserted, error } = await supabase
       .from("leads")
-      .insert(chunk as any)
+      .insert(chunk.map((c) => c.lead) as any)
       .select("id");
     if (error) {
       result.errors.push({
@@ -636,9 +730,7 @@ export async function importLeadsCsv(
       if (inserted) {
         const cfInserts: any[] = [];
         for (let j = 0; j < inserted.length; j++) {
-          const leadIdx = i + j;
-          const cfValues = filteredCustomValues[leadIdx] || [];
-          for (const cf of cfValues) {
+          for (const cf of chunk[j].cfValues) {
             cfInserts.push({
               entity_type: "lead",
               entity_id: inserted[j].id,

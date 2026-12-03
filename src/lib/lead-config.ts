@@ -70,6 +70,27 @@ export function getRejectionPoints(reasons: RejectionCriterionKey[]): number {
   return reasons.reduce((sum, key) => sum + (REJECTION_CRITERIA_MAP[key]?.points ?? 1), 0);
 }
 
+export const SCORECARD_MIN_WON_POINTS = 12;
+export const SCORECARD_MAX_POINTS = 21;
+
+export const OFFICIAL_LOST_CODES = [
+  { code: "below-benchmark", label: "Below 12/21 Scorecard Benchmark" },
+  { code: "no-pain", label: "no-pain — No confirmed buyer pain" },
+  { code: "no-budget", label: "no-budget — Budget unavailable / unapproved" },
+  { code: "no-timeline", label: "no-timeline — No 30–90 day timeline" },
+  { code: "chose-competitor", label: "chose-competitor — Selected competitor" },
+  { code: "chose-DIY", label: "chose-DIY — Decided to build in-house" },
+  { code: "lost-contact", label: "lost-contact — Unresponsive / ghosted" },
+  { code: "fit-miss", label: "fit-miss — ICP or service offer mismatch" },
+  { code: "price-objection", label: "price-objection — Pricing rejected" },
+  { code: "decision-pushed", label: "decision-pushed — Deferred / paused" },
+  { code: "no-decision-maker", label: "no-decision-maker — Blocked before buyer" },
+  { code: "parked-market", label: "parked-market — Market / geo hold" },
+  { code: "source-restriction", label: "source-restriction — Channel/source limit" },
+  { code: "no-capacity", label: "no-capacity — Internal team capacity" },
+  { code: "compliance-risk", label: "compliance-risk — Legal / compliance block" },
+] as const;
+
 export const PRIMARY_OFFER_OPTIONS = [
   { value: "SV-01", label: "SV-01 — Website Development" },
   { value: "SV-06", label: "SV-06 — AI Agents (Support / WA / Workflow / Voice)" },

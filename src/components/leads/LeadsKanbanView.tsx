@@ -17,6 +17,8 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { logActivity } from "@/hooks/useActivityLog";
 import { sendStatusEmail } from "@/lib/send-status-email";
 import { RejectLeadDialog, rejectLeadsWithCriteria } from "./RejectLeadDialog";
+import { MeetingQualificationDialog } from "./MeetingQualificationDialog";
+import { LeadLostDialog, markLeadsAsLost } from "./LeadLostDialog";
 import type { RejectionCriterionKey } from "@/lib/lead-config";
 import KanbanColumn from "./KanbanColumn";
 import KanbanCard from "./KanbanCard";
@@ -69,6 +71,7 @@ interface Lead {
   phone: string;
   status: string;
   assigned_to: string | null;
+  scorecard_total?: number | null;
   profiles?: { name: string } | null;
 }
 
@@ -81,6 +84,9 @@ export default function LeadsKanbanView({ leads, isLoading }: Props) {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [pendingReject, setPendingReject] = useState<Lead | null>(null);
   const [rejecting, setRejecting] = useState(false);
+  const [pendingWon, setPendingWon] = useState<Lead | null>(null);
+  const [pendingLost, setPendingLost] = useState<Lead | null>(null);
+  const [markingLost, setMarkingLost] = useState(false);
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { profile } = useAuth();
@@ -118,6 +124,14 @@ export default function LeadsKanbanView({ leads, isLoading }: Props) {
 
     if (newStatus === "rejected") {
       setPendingReject(lead);
+      return;
+    }
+    if (newStatus === "lead_won") {
+      setPendingWon(lead);
+      return;
+    }
+    if (newStatus === "lead_lost") {
+      setPendingLost(lead);
       return;
     }
 
@@ -203,6 +217,56 @@ export default function LeadsKanbanView({ leads, isLoading }: Props) {
             toast({ title: "Reject failed", description: err.message, variant: "destructive" });
           } finally {
             setRejecting(false);
+          }
+        }}
+      />
+      <MeetingQualificationDialog
+        open={!!pendingWon}
+        onOpenChange={(open) => {
+          if (!open) setPendingWon(null);
+        }}
+        lead={pendingWon as any}
+        mode="won"
+        onSaved={() => {
+          invalidateLeadRelatedQueries(queryClient);
+        }}
+        onSwitchToLost={(currentScore) => {
+          if (!pendingWon) return;
+          const target = pendingWon;
+          setPendingWon(null);
+          setPendingLost({ ...target, scorecard_total: currentScore });
+        }}
+      />
+      <LeadLostDialog
+        open={!!pendingLost}
+        onOpenChange={(open) => {
+          if (!open) setPendingLost(null);
+        }}
+        leadName={pendingLost?.name || ""}
+        currentScore={pendingLost?.scorecard_total}
+        isPending={markingLost}
+        onConfirm={async (lostCode, notes) => {
+          if (!pendingLost) return;
+          setMarkingLost(true);
+          try {
+            await markLeadsAsLost({
+              leadsInfo: [{
+                id: pendingLost.id,
+                name: pendingLost.name,
+                status: pendingLost.status,
+                assigned_to: pendingLost.assigned_to,
+              }],
+              lostCode,
+              notes,
+              userId: profile?.id,
+            });
+            invalidateLeadRelatedQueries(queryClient);
+            toast({ title: `${pendingLost.name} → Lead Lost` });
+            setPendingLost(null);
+          } catch (err: any) {
+            toast({ title: "Lead Lost update failed", description: err.message, variant: "destructive" });
+          } finally {
+            setMarkingLost(false);
           }
         }}
       />

@@ -14,9 +14,11 @@ import { CustomFieldsSection } from "@/components/CustomFieldsSection";
 import { LeadPdfAttachments } from "@/components/leads/LeadPdfAttachments";
 import { PriorityTierChangeDialog, updateLeadPriorityWithReason } from "@/components/leads/PriorityTierChangeDialog";
 import { RejectLeadDialog, rejectLeadsWithCriteria } from "@/components/leads/RejectLeadDialog";
+import { MeetingQualificationDialog } from "@/components/leads/MeetingQualificationDialog";
+import { LeadLostDialog, markLeadsAsLost } from "@/components/leads/LeadLostDialog";
 import {
   ArrowLeft, Phone, Mail, Building2, Globe, StickyNote,
-  Check, X, Pencil, Calendar, FileText, Loader2, Trash2, CalendarCheck, Link2, Sparkles, ExternalLink, UserX, GitBranch, UserCheck,
+  Check, X, Pencil, Calendar, FileText, Loader2, Trash2, CalendarCheck, Link2, Sparkles, ExternalLink, UserX, GitBranch, UserCheck, ClipboardCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -96,6 +98,10 @@ const LeadDetailPage = () => {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [pendingTier, setPendingTier] = useState<PriorityTier | null>(null);
   const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
+  const [qualDialogMode, setQualDialogMode] = useState<"meeting" | "won" | null>(null);
+  const [lostDialogOpen, setLostDialogOpen] = useState(false);
+  const [lostDefaultCode, setLostDefaultCode] = useState("below-benchmark");
+  const [lostCurrentScore, setLostCurrentScore] = useState<number | null | undefined>(undefined);
 
   // Inline edit state
   const [editingField, setEditingField] = useState<string | null>(null);
@@ -282,6 +288,27 @@ const LeadDetailPage = () => {
     },
     onError: (err: Error) => {
       toast({ title: "Reject failed", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const lostMutation = useMutation({
+    mutationFn: async ({ lostCode, notes }: { lostCode: string; notes: string }) => {
+      if (!lead) return;
+      await markLeadsAsLost({
+        leadsInfo: [{ id: lead.id, name: lead.name, status: lead.status, assigned_to: lead.assigned_to }],
+        lostCode,
+        notes,
+        userId: profile?.id,
+      });
+    },
+    onSuccess: () => {
+      invalidateLeadRelatedQueries(queryClient);
+      queryClient.invalidateQueries({ queryKey: ["lead-activities", id] });
+      toast({ title: "Lead marked as Lead Lost" });
+      setLostDialogOpen(false);
+    },
+    onError: (err: Error) => {
+      toast({ title: "Lead Lost update failed", description: err.message, variant: "destructive" });
     },
   });
 
@@ -514,6 +541,16 @@ const LeadDetailPage = () => {
                       setRejectDialogOpen(true);
                       return;
                     }
+                    if (v === "lead_won") {
+                      setQualDialogMode("won");
+                      return;
+                    }
+                    if (v === "lead_lost") {
+                      setLostDefaultCode("no-budget");
+                      setLostCurrentScore(lead.scorecard_total);
+                      setLostDialogOpen(true);
+                      return;
+                    }
                     updateLead.mutate({ status: v });
                   }}
                   disabled={!canManageLead}
@@ -573,6 +610,25 @@ const LeadDetailPage = () => {
                   </SelectContent>
                 </Select>
               </div>
+              {canManageLead && (
+                <div className="pt-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="w-full justify-between text-xs"
+                    onClick={() => setQualDialogMode("meeting")}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <ClipboardCheck className="h-3.5 w-3.5 text-primary" />
+                      5-Gate & 21-Pt Qualification
+                    </span>
+                    <span className="font-mono text-[10px] text-muted-foreground">
+                      {lead.scorecard_total ?? 0}/21
+                    </span>
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -871,6 +927,37 @@ const LeadDetailPage = () => {
         isPending={rejectMutation.isPending}
         onConfirm={async (reasons, notes) => {
           await rejectMutation.mutateAsync({ reasons, notes });
+        }}
+      />
+
+      <MeetingQualificationDialog
+        open={qualDialogMode !== null}
+        onOpenChange={(open) => {
+          if (!open) setQualDialogMode(null);
+        }}
+        lead={lead}
+        mode={qualDialogMode || "meeting"}
+        onSaved={() => {
+          invalidateLeadRelatedQueries(queryClient);
+          queryClient.invalidateQueries({ queryKey: ["lead-activities", id] });
+        }}
+        onSwitchToLost={(currentScore) => {
+          setQualDialogMode(null);
+          setLostDefaultCode("below-benchmark");
+          setLostCurrentScore(currentScore);
+          setLostDialogOpen(true);
+        }}
+      />
+
+      <LeadLostDialog
+        open={lostDialogOpen}
+        onOpenChange={setLostDialogOpen}
+        leadName={lead.name}
+        currentScore={lostCurrentScore}
+        defaultCode={lostDefaultCode}
+        isPending={lostMutation.isPending}
+        onConfirm={async (lostCode, notes) => {
+          await lostMutation.mutateAsync({ lostCode, notes });
         }}
       />
     </div>

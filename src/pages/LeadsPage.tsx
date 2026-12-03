@@ -35,6 +35,8 @@ import ImportLeadsDialog from "@/components/ImportLeadsDialog";
 import LeadsKanbanView from "@/components/leads/LeadsKanbanView";
 import { PriorityTierChangeDialog, updateLeadPriorityWithReason } from "@/components/leads/PriorityTierChangeDialog";
 import { RejectLeadDialog, rejectLeadsWithCriteria } from "@/components/leads/RejectLeadDialog";
+import { MeetingQualificationDialog } from "@/components/leads/MeetingQualificationDialog";
+import { LeadLostDialog, markLeadsAsLost } from "@/components/leads/LeadLostDialog";
 import { exportLeadsCsv } from "@/lib/csv-utils";
 import { cn } from "@/lib/utils";
 import { useDebounce } from "@/hooks/use-debounce";
@@ -88,6 +90,10 @@ const LeadsPage = () => {
   } | null>(null);
   const [pendingRejectLeads, setPendingRejectLeads] = useState<
     { id: string; name: string; status: string; assigned_to?: string | null }[]
+  >([]);
+  const [pendingWonLead, setPendingWonLead] = useState<any | null>(null);
+  const [pendingLostLeads, setPendingLostLeads] = useState<
+    { id: string; name: string; status: string; assigned_to?: string | null; scorecard_total?: number | null }[]
   >([]);
   const perPage = 25;
   const navigate = useNavigate();
@@ -278,6 +284,28 @@ const LeadsPage = () => {
     },
   });
 
+  const lostMutation = useMutation({
+    mutationFn: async ({ lostCode, notes }: { lostCode: string; notes: string }) => {
+      await markLeadsAsLost({
+        leadsInfo: pendingLostLeads,
+        lostCode,
+        notes,
+        userId: profile?.id,
+      });
+    },
+    onSuccess: () => {
+      invalidateLeadRelatedQueries(queryClient);
+      toast({ title: `${pendingLostLeads.length} lead(s) marked as Lead Lost` });
+      setPendingLostLeads([]);
+      clearSelection();
+      setStatusDialogOpen(false);
+      setBulkStatus("");
+    },
+    onError: (err: Error) => {
+      toast({ title: "Lead Lost update failed", description: err.message, variant: "destructive" });
+    },
+  });
+
   const moveToMeeting = useMutation({
     mutationFn: async (ids: string[]) => {
       const targetLeads = leads.filter((l) => ids.includes(l.id));
@@ -418,7 +446,30 @@ const LeadsPage = () => {
         const selectedLeads = leads.filter((l) => ids.includes(l.id));
         setPendingRejectLeads(selectedLeads.map((l) => ({ id: l.id, name: l.name, status: l.status, assigned_to: l.assigned_to })));
         setStatusDialogOpen(false);
-        return "OPEN_REJECT_DIALOG";
+        return "OPEN_DIALOG";
+      }
+      if (bulkStatus === "lead_lost") {
+        const selectedLeads = leads.filter((l) => ids.includes(l.id));
+        setPendingLostLeads(
+          selectedLeads.map((l) => ({
+            id: l.id,
+            name: l.name,
+            status: l.status,
+            assigned_to: l.assigned_to,
+            scorecard_total: l.scorecard_total,
+          }))
+        );
+        setStatusDialogOpen(false);
+        return "OPEN_DIALOG";
+      }
+      if (bulkStatus === "lead_won") {
+        const selectedLeads = leads.filter((l) => ids.includes(l.id));
+        if (selectedLeads.length === 1) {
+          setPendingWonLead(selectedLeads[0]);
+          setStatusDialogOpen(false);
+          return "OPEN_DIALOG";
+        }
+        throw new Error("Lead Won requires completing the 5-Gate & 12/21 Scorecard per lead. Please qualify leads individually.");
       }
       const { error } = await supabase.from("leads").update({ status: bulkStatus as any }).in("id", ids);
       if (error) throw error;
@@ -429,7 +480,7 @@ const LeadsPage = () => {
       return "DONE";
     },
     onSuccess: (res) => {
-      if (res === "OPEN_REJECT_DIALOG") return;
+      if (res === "OPEN_DIALOG") return;
       invalidateLeadRelatedQueries(queryClient);
       toast({ title: `${selected.size} lead(s) status updated` });
       clearSelection();
@@ -799,6 +850,20 @@ const LeadsPage = () => {
                               setPendingRejectLeads([{ id: lead.id, name: lead.name, status: lead.status, assigned_to: lead.assigned_to }]);
                               return;
                             }
+                            if (v === "lead_won") {
+                              setPendingWonLead(lead);
+                              return;
+                            }
+                            if (v === "lead_lost") {
+                              setPendingLostLeads([{
+                                id: lead.id,
+                                name: lead.name,
+                                status: lead.status,
+                                assigned_to: lead.assigned_to,
+                                scorecard_total: lead.scorecard_total,
+                              }]);
+                              return;
+                            }
                             const oldStatus = lead.status;
                             const { error } = await supabase.from("leads").update({ status: v as any }).eq("id", lead.id);
                             if (error) {
@@ -1030,6 +1095,47 @@ const LeadsPage = () => {
         isPending={rejectMutation.isPending}
         onConfirm={async (reasons, notes) => {
           await rejectMutation.mutateAsync({ reasons, notes });
+        }}
+      />
+
+      <MeetingQualificationDialog
+        open={!!pendingWonLead}
+        onOpenChange={(open) => {
+          if (!open) setPendingWonLead(null);
+        }}
+        lead={pendingWonLead}
+        mode="won"
+        onSaved={() => {
+          invalidateLeadRelatedQueries(queryClient);
+          if (pendingWonLead?.id) {
+            queryClient.invalidateQueries({ queryKey: ["lead-activities", pendingWonLead.id] });
+          }
+        }}
+        onSwitchToLost={(currentScore) => {
+          if (!pendingWonLead) return;
+          const target = pendingWonLead;
+          setPendingWonLead(null);
+          setPendingLostLeads([{
+            id: target.id,
+            name: target.name,
+            status: target.status,
+            assigned_to: target.assigned_to,
+            scorecard_total: currentScore,
+          }]);
+        }}
+      />
+
+      <LeadLostDialog
+        open={pendingLostLeads.length > 0}
+        onOpenChange={(open) => {
+          if (!open) setPendingLostLeads([]);
+        }}
+        leadName={pendingLostLeads[0]?.name || ""}
+        leadCount={pendingLostLeads.length}
+        currentScore={pendingLostLeads[0]?.scorecard_total}
+        isPending={lostMutation.isPending}
+        onConfirm={async (lostCode, notes) => {
+          await lostMutation.mutateAsync({ lostCode, notes });
         }}
       />
     </div>

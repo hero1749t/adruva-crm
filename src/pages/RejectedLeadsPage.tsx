@@ -8,6 +8,7 @@ import { getAssignmentVisibilityMode } from "@/lib/assignment-visibility";
 import { useDebounce } from "@/hooks/use-debounce";
 import { useToast } from "@/hooks/use-toast";
 import { logActivity } from "@/hooks/useActivityLog";
+import { exportRejectedLeadsCsv } from "@/lib/csv-utils";
 import {
   PRIORITY_TIER_MAP,
   PRIORITY_TIER_OPTIONS,
@@ -17,9 +18,10 @@ import {
   type RejectionCriterionKey,
 } from "@/lib/lead-config";
 import { cn } from "@/lib/utils";
-import { UserX, Search, ExternalLink, RotateCcw } from "lucide-react";
+import { UserX, Search, ExternalLink, Download, Trash2, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
   SelectContent,
@@ -39,9 +41,10 @@ const RejectedLeadsPage = () => {
   const debouncedSearch = useDebounce(search, 350);
   const [reasonFilter, setReasonFilter] = useState<string>("all");
   const [priorityFilter, setPriorityFilter] = useState<string>("all");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const visibilityMode = getAssignmentVisibilityMode(profile);
-  const canEditRejected = can("rejectedLeads", "edit") || isOwner;
+  const canDeleteRejected = isOwner || can("rejectedLeads", "delete");
 
   const { data: rejectedLeads = [], isLoading } = useQuery({
     queryKey: ["rejected-leads", reasonFilter, priorityFilter, debouncedSearch],
@@ -80,36 +83,51 @@ const RejectedLeadsPage = () => {
     },
   });
 
-  const reopenLead = useMutation({
-    mutationFn: async (lead: { id: string; name: string }) => {
-      const { error } = await supabase
-        .from("leads")
-        .update({ status: "in_progress" })
-        .eq("id", lead.id);
+  const bulkClearRejected = useMutation({
+    mutationFn: async (ids: string[]) => {
+      const { error } = await supabase.from("leads").update({ is_deleted: true }).in("id", ids);
       if (error) throw error;
-      await supabase.from("lead_activities").insert({
-        lead_id: lead.id,
-        type: "note",
-        content: "Lead reopened from Rejected Leads to In Progress",
-        created_by: profile?.id || null,
-      });
-      logActivity({
-        entity: "lead",
-        entityId: lead.id,
-        action: "status_changed",
-        metadata: { name: lead.name, from: "rejected", to: "in_progress" },
-      });
+      for (const id of ids) {
+        logActivity({ entity: "lead", entityId: id, action: "rejected_archived_for_marketing" });
+      }
+      return ids.length;
     },
-    onSuccess: () => {
+    onSuccess: (count) => {
       queryClient.invalidateQueries({ queryKey: ["rejected-leads"] });
-      queryClient.invalidateQueries({ queryKey: ["leads"] });
-      queryClient.invalidateQueries({ queryKey: ["leads-kanban"] });
-      toast({ title: "Lead reopened to In Progress" });
+      setSelected(new Set());
+      toast({ title: `${count} rejected lead(s) cleared after marketing export` });
     },
     onError: (err: Error) => {
-      toast({ title: "Reopen failed", description: err.message, variant: "destructive" });
+      toast({ title: "Clear failed", description: err.message, variant: "destructive" });
     },
   });
+
+  const allSelected = rejectedLeads.length > 0 && rejectedLeads.every((l) => selected.has(l.id));
+  const toggleAll = () => {
+    if (allSelected) {
+      setSelected(new Set());
+    } else {
+      setSelected(new Set(rejectedLeads.map((l) => l.id)));
+    }
+  };
+  const toggleOne = (id: string) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleExport = () => {
+    const targets = selected.size > 0 ? rejectedLeads.filter((l) => selected.has(l.id)) : rejectedLeads;
+    if (targets.length === 0) {
+      toast({ title: "No leads to export" });
+      return;
+    }
+    exportRejectedLeadsCsv(targets);
+    toast({ title: `Exported ${targets.length} rejected lead(s) for marketing` });
+  };
 
   return (
     <div className="space-y-6">
@@ -119,10 +137,47 @@ const RejectedLeadsPage = () => {
             <UserX className="h-6 w-6 text-orange-400" /> Rejected Leads
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {rejectedLeads.length} rejected lead{rejectedLeads.length !== 1 ? "s" : ""} tracked with the 5-point qualification criteria
+            {rejectedLeads.length} rejected lead{rejectedLeads.length !== 1 ? "s" : ""} — one-way exit for marketing export and fresh CSV re-import
           </p>
         </div>
+        <Button
+          variant="outline"
+          size="sm"
+          className="gap-2 self-start"
+          disabled={rejectedLeads.length === 0}
+          onClick={handleExport}
+        >
+          <Download className="h-4 w-4" />
+          {selected.size > 0 ? `Export Selected (${selected.size})` : "Export All CSV"}
+        </Button>
       </div>
+
+      {selected.size > 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-orange-500/30 bg-orange-500/5 px-4 py-2.5">
+          <span className="text-sm font-medium text-foreground">
+            {selected.size} lead{selected.size !== 1 ? "s" : ""} selected
+          </span>
+          <div className="ml-auto flex items-center gap-2">
+            <Button variant="outline" size="sm" className="gap-2" onClick={handleExport}>
+              <Download className="h-4 w-4" /> Export CSV
+            </Button>
+            {canDeleteRejected && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-2 border-destructive/30 text-destructive hover:bg-destructive/10"
+                disabled={bulkClearRejected.isPending}
+                onClick={() => bulkClearRejected.mutate(Array.from(selected))}
+              >
+                <Trash2 className="h-4 w-4" /> Clear Selected
+              </Button>
+            )}
+            <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative w-full sm:w-64">
@@ -163,10 +218,13 @@ const RejectedLeadsPage = () => {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border bg-surface">
+              <th className="w-10 px-3 py-3">
+                <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label="Select all rejected leads" />
+              </th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Lead</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Contact</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Priority</th>
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Rejection Reasons (Min 2 / 5)</th>
+              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Rejection Reasons</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Notes</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Rejected Info</th>
               <th className="px-4 py-3 text-right font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Actions</th>
@@ -176,14 +234,14 @@ const RejectedLeadsPage = () => {
             {isLoading ? (
               Array.from({ length: 4 }).map((_, i) => (
                 <tr key={i} className="border-b border-border/50">
-                  {Array.from({ length: 7 }).map((_, j) => (
+                  {Array.from({ length: 8 }).map((_, j) => (
                     <td key={j} className="px-4 py-3"><div className="h-4 w-24 animate-pulse rounded bg-muted" /></td>
                   ))}
                 </tr>
               ))
             ) : rejectedLeads.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-12 text-center text-muted-foreground">
+                <td colSpan={8} className="px-4 py-12 text-center text-muted-foreground">
                   No rejected leads found.
                 </td>
               </tr>
@@ -195,10 +253,13 @@ const RejectedLeadsPage = () => {
                     : null;
                 const reasons = (lead.rejection_reasons || []) as RejectionCriterionKey[];
                 const rejectedByName = (lead as any).rejectedBy?.name || "System";
-                const canManageRow = canEditRejected || lead.assigned_to === profile?.id;
+                const isSelected = selected.has(lead.id);
 
                 return (
-                  <tr key={lead.id} className="border-b border-border/50 hover:bg-primary/[0.03]">
+                  <tr key={lead.id} className={cn("border-b border-border/50", isSelected ? "bg-orange-500/5" : "hover:bg-primary/[0.03]")}>
+                    <td className="w-10 px-3 py-3">
+                      <Checkbox checked={isSelected} onCheckedChange={() => toggleOne(lead.id)} aria-label={`Select ${lead.name}`} />
+                    </td>
                     <td className="px-4 py-3">
                       <button
                         type="button"
@@ -249,27 +310,14 @@ const RejectedLeadsPage = () => {
                       <div>{lead.rejected_at ? new Date(lead.rejected_at).toLocaleDateString() : "—"}</div>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <div className="flex justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-7 gap-1 px-2 text-xs"
-                          onClick={() => navigate(`/leads/${lead.id}`)}
-                        >
-                          <ExternalLink className="h-3.5 w-3.5" /> Open
-                        </Button>
-                        {canManageRow && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-7 gap-1 px-2 text-xs"
-                            disabled={reopenLead.isPending}
-                            onClick={() => reopenLead.mutate({ id: lead.id, name: lead.name })}
-                          >
-                            <RotateCcw className="h-3.5 w-3.5" /> Reopen
-                          </Button>
-                        )}
-                      </div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 gap-1 px-2 text-xs"
+                        onClick={() => navigate(`/leads/${lead.id}`)}
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" /> Open
+                      </Button>
                     </td>
                   </tr>
                 );
