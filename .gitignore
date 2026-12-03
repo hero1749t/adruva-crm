@@ -26,3 +26,4 @@ playwright/.auth
 *.sln
 *.sw?
 .vercel
+.cloudflare
