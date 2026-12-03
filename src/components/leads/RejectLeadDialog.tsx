@@ -14,8 +14,11 @@ import { supabase } from "@/integrations/supabase/client";
 import { logActivity } from "@/hooks/useActivityLog";
 import { sendStatusEmail } from "@/lib/send-status-email";
 import {
+  MIN_REJECTION_NOTES_LENGTH,
+  MIN_REJECTION_POINTS,
   REJECTION_CRITERIA_MAP,
   REJECTION_CRITERIA_OPTIONS,
+  getRejectionPoints,
   type RejectionCriterionKey,
 } from "@/lib/lead-config";
 import { cn } from "@/lib/utils";
@@ -57,13 +60,17 @@ export function RejectLeadDialog({
     });
   };
 
-  const count = selected.size;
-  const isValid = count >= 2;
+  const selectedList = Array.from(selected);
+  const totalPoints = getRejectionPoints(selectedList);
+  const trimmedNotesLength = notes.trim().length;
+  const pointsValid = totalPoints >= MIN_REJECTION_POINTS;
+  const notesValid = trimmedNotesLength >= MIN_REJECTION_NOTES_LENGTH;
+  const isValid = pointsValid && notesValid;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isValid) return;
-    await onConfirm(Array.from(selected), notes.trim());
+    await onConfirm(selectedList, notes.trim());
   };
 
   return (
@@ -76,9 +83,9 @@ export function RejectLeadDialog({
           </DialogTitle>
           <DialogDescription>
             {leadCount > 1 ? (
-              <>Select at least <strong>2 reasons</strong> out of 5 to reject <span className="font-medium text-foreground">{leadCount} leads</span>.</>
+              <>Reach at least <strong>{MIN_REJECTION_POINTS} points</strong> (Fit/Authority = 2 pts; Pain/Budget/Timeline = 1 pt) and enter mandatory notes ({MIN_REJECTION_NOTES_LENGTH}+ chars) to reject <span className="font-medium text-foreground">{leadCount} leads</span>.</>
             ) : (
-              <>Select at least <strong>2 reasons</strong> out of 5 to reject <span className="font-medium text-foreground">{leadName}</span>.</>
+              <>Reach at least <strong>{MIN_REJECTION_POINTS} points</strong> (Fit/Authority = 2 pts; Pain/Budget/Timeline = 1 pt) and enter mandatory notes ({MIN_REJECTION_NOTES_LENGTH}+ chars) to reject <span className="font-medium text-foreground">{leadName}</span>.</>
             )}
           </DialogDescription>
         </DialogHeader>
@@ -103,7 +110,19 @@ export function RejectLeadDialog({
                     className="mt-0.5"
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-medium text-foreground">{item.label}</div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-medium text-foreground">{item.label}</span>
+                      <span
+                        className={cn(
+                          "rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold",
+                          item.points >= 2
+                            ? "bg-orange-500/20 text-orange-300"
+                            : "bg-muted text-muted-foreground"
+                        )}
+                      >
+                        {item.points} pt{item.points > 1 ? "s" : ""}
+                      </span>
+                    </div>
                     <div className="text-xs text-muted-foreground">{item.description}</div>
                   </div>
                 </label>
@@ -112,20 +131,26 @@ export function RejectLeadDialog({
           </div>
 
           <div className="flex items-center justify-between text-xs">
-            <span className={cn("font-medium", isValid ? "text-success" : "text-orange-400")}>
-              Selected: {count} / 5 {isValid ? "(Ready)" : "(Minimum 2 required)"}
+            <span className={cn("font-medium", pointsValid ? "text-success" : "text-orange-400")}>
+              Points: {totalPoints} / 7 {pointsValid ? "(Ready)" : `(Minimum ${MIN_REJECTION_POINTS} pts required)`}
             </span>
           </div>
 
           <div className="space-y-1.5">
-            <label className="font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
-              Additional Notes (Optional)
-            </label>
+            <div className="flex items-center justify-between">
+              <label className="font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
+                Rejection Notes <span className="text-orange-400">*</span>
+              </label>
+              <span className={cn("font-mono text-[10px]", notesValid ? "text-success" : "text-orange-400")}>
+                {trimmedNotesLength} / {MIN_REJECTION_NOTES_LENGTH} min chars
+              </span>
+            </div>
             <Textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              placeholder="Optional context or buyer feedback..."
+              placeholder={`Enter detailed rejection reason (minimum ${MIN_REJECTION_NOTES_LENGTH} characters)...`}
               className="min-h-[72px] border-border bg-muted/30 text-sm"
+              required
             />
           </div>
 
@@ -159,8 +184,13 @@ export async function rejectLeadsWithCriteria({
   notes: string;
   userId?: string;
 }) {
-  if (reasons.length < 2) {
-    throw new Error("At least 2 rejection reasons must be selected.");
+  const totalPoints = getRejectionPoints(reasons);
+  if (totalPoints < MIN_REJECTION_POINTS) {
+    throw new Error(`At least ${MIN_REJECTION_POINTS} rejection points must be selected.`);
+  }
+  const trimmedNotes = notes.trim();
+  if (trimmedNotes.length < MIN_REJECTION_NOTES_LENGTH) {
+    throw new Error(`Rejection notes must be at least ${MIN_REJECTION_NOTES_LENGTH} characters.`);
   }
 
   const ids = leadsInfo.map((l) => l.id);
@@ -171,7 +201,7 @@ export async function rejectLeadsWithCriteria({
     .update({
       status: "rejected",
       rejection_reasons: reasons,
-      rejection_notes: notes || null,
+      rejection_notes: trimmedNotes,
       rejected_at: nowIso,
       rejected_by: userId || null,
       moved_to_meeting: false,
@@ -180,17 +210,20 @@ export async function rejectLeadsWithCriteria({
 
   if (error) throw error;
 
-  const reasonLabels = reasons.map((r) => REJECTION_CRITERIA_MAP[r]?.label || r).join(", ");
-  const activityText = notes
-    ? `Lead rejected [${reasonLabels}] — ${notes}`
-    : `Lead rejected [${reasonLabels}]`;
+  const reasonLabels = reasons
+    .map((r) => {
+      const conf = REJECTION_CRITERIA_MAP[r];
+      return conf ? `${conf.label} (${conf.points}pt)` : r;
+    })
+    .join(", ");
+  const activityText = `Lead rejected [${reasonLabels} · ${totalPoints} pts] — ${trimmedNotes}`;
 
   const activities = leadsInfo.map((l) => ({
     lead_id: l.id,
-    type: "note",
+    type: "funnel",
     content: activityText,
     created_by: userId || null,
-    metadata: { reasons, notes: notes || null },
+    metadata: { reasons, points: totalPoints, notes: trimmedNotes },
   }));
 
   await supabase.from("lead_activities").insert(activities);
@@ -200,7 +233,7 @@ export async function rejectLeadsWithCriteria({
       entity: "lead",
       entityId: l.id,
       action: "status_changed",
-      metadata: { name: l.name, from: l.status, to: "rejected", reasons, notes: notes || null },
+      metadata: { name: l.name, from: l.status, to: "rejected", reasons, points: totalPoints, notes: trimmedNotes },
     });
     sendStatusEmail({
       entity: "lead",

@@ -43,16 +43,20 @@ export const PRIORITY_TIER_MAP: Record<PriorityTier, (typeof PRIORITY_TIER_OPTIO
     (typeof PRIORITY_TIER_OPTIONS)[number]
   >;
 
+export const MIN_REJECTION_POINTS = 2;
+export const MIN_REJECTION_NOTES_LENGTH = 50;
+
 export const REJECTION_CRITERIA_OPTIONS: {
   key: RejectionCriterionKey;
   label: string;
   description: string;
+  points: number;
 }[] = [
-  { key: "pain", label: "Pain", description: "No clear or buyer-confirmed business pain" },
-  { key: "fit", label: "Fit", description: "Market, sector, or active service offer mismatch" },
-  { key: "authority", label: "Authority", description: "No decision-maker or economic buyer access" },
-  { key: "budget", label: "Budget", description: "Budget missing or below approved pricing range" },
-  { key: "timeline", label: "Timeline", description: "No active implementation window within 30–90 days" },
+  { key: "pain", label: "Pain", description: "No clear or buyer-confirmed business pain", points: 1 },
+  { key: "fit", label: "Fit", description: "Market, sector, or active service offer mismatch", points: 2 },
+  { key: "authority", label: "Authority", description: "No decision-maker or economic buyer access", points: 2 },
+  { key: "budget", label: "Budget", description: "Budget missing or below approved pricing range", points: 1 },
+  { key: "timeline", label: "Timeline", description: "No active implementation window within 30–90 days", points: 1 },
 ];
 
 export const REJECTION_CRITERIA_MAP: Record<RejectionCriterionKey, (typeof REJECTION_CRITERIA_OPTIONS)[number]> =
@@ -60,6 +64,11 @@ export const REJECTION_CRITERIA_MAP: Record<RejectionCriterionKey, (typeof REJEC
     RejectionCriterionKey,
     (typeof REJECTION_CRITERIA_OPTIONS)[number]
   >;
+
+/** Sum weighted rejection points across selected criteria (Fit & Authority = 2 pts, others = 1 pt). */
+export function getRejectionPoints(reasons: RejectionCriterionKey[]): number {
+  return reasons.reduce((sum, key) => sum + (REJECTION_CRITERIA_MAP[key]?.points ?? 1), 0);
+}
 
 export const PRIMARY_OFFER_OPTIONS = [
   { value: "SV-01", label: "SV-01 — Website Development" },
