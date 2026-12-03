@@ -28,9 +28,11 @@ type CommType = keyof typeof typeConfig;
 interface CommunicationLogProps {
   entityType: "lead" | "client";
   entityId: string;
+  /** Optional lead ID to also carry forward pre-conversion lead communications on a client. */
+  linkedLeadId?: string | null;
 }
 
-export const CommunicationLog = ({ entityType, entityId }: CommunicationLogProps) => {
+export const CommunicationLog = ({ entityType, entityId, linkedLeadId }: CommunicationLogProps) => {
   const { profile } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -43,17 +45,25 @@ export const CommunicationLog = ({ entityType, entityId }: CommunicationLogProps
   const [content, setContent] = useState("");
   const [duration, setDuration] = useState("");
 
-  const queryKey = ["communication-logs", entityType, entityId];
+  const queryKey = ["communication-logs", entityType, entityId, linkedLeadId || null];
 
   const { data: logs = [], isLoading } = useQuery({
     queryKey,
     queryFn: async () => {
-      const { data, error } = await supabase
+      let query = supabase
         .from("communication_logs")
         .select("*, profiles!communication_logs_created_by_fkey(name)")
-        .eq("entity_type", entityType)
-        .eq("entity_id", entityId)
         .order("created_at", { ascending: false });
+
+      if (entityType === "client" && linkedLeadId) {
+        query = query.or(
+          `and(entity_type.eq.client,entity_id.eq.${entityId}),and(entity_type.eq.lead,entity_id.eq.${linkedLeadId})`
+        );
+      } else {
+        query = query.eq("entity_type", entityType).eq("entity_id", entityId);
+      }
+
+      const { data, error } = await query;
       if (error) throw error;
       return data || [];
     },
@@ -224,6 +234,11 @@ export const CommunicationLog = ({ entityType, entityId }: CommunicationLogProps
                     <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">
                       {log.direction === "inbound" ? "↙ IN" : "↗ OUT"}
                     </span>
+                    {entityType === "client" && log.entity_type === "lead" && (
+                      <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[9px] text-primary">
+                        From Lead
+                      </span>
+                    )}
                     {log.duration_minutes && (
                       <span className="font-mono text-[9px] text-muted-foreground">{log.duration_minutes}m</span>
                     )}

@@ -294,6 +294,14 @@ const LeadsPage = () => {
       for (const l of wonLeads) {
         logActivity({ entity: "lead", entityId: l.id, action: "moved_to_meeting", metadata: { name: l.name } });
       }
+      await supabase.from("lead_activities").insert(
+        wonLeads.map((l) => ({
+          lead_id: l.id,
+          type: "meeting",
+          content: "Moved to Meeting stage",
+          created_by: profile?.id || null,
+        }))
+      );
       return { movedCount: wonIds.length, skippedCount: ids.length - wonIds.length };
     },
     onSuccess: ({ movedCount, skippedCount }) => {
@@ -366,6 +374,14 @@ const LeadsPage = () => {
         const lead = leads.find((l) => l.id === id);
         logActivity({ entity: "lead", entityId: id, action: "assigned", metadata: { name: lead?.name, to: assigneeName } });
       }
+      await supabase.from("lead_activities").insert(
+        ids.map((id) => ({
+          lead_id: id,
+          type: "funnel",
+          content: nextAssignee ? `Assigned to ${assigneeName}` : "Lead unassigned",
+          created_by: profile?.id || null,
+        }))
+      );
       if (nextAssignee) {
         for (const id of ids) {
           const lead = leads.find((l) => l.id === id);
@@ -845,6 +861,12 @@ const LeadsPage = () => {
                               entityId: lead.id,
                               action: "assigned",
                               metadata: { name: lead.name, to: member?.name || "Unassigned" },
+                            });
+                            void supabase.from("lead_activities").insert({
+                              lead_id: lead.id,
+                              type: "funnel",
+                              content: nextAssignee ? `Assigned to ${member?.name || "member"}` : "Lead unassigned",
+                              created_by: profile?.id || null,
                             });
                             if (nextAssignee) {
                               notifyLeadAssignmentInApp({

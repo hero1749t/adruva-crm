@@ -148,6 +148,13 @@ export function ConvertToClientDialog({
         .update({ converted_client_id: created.id, status: "lead_won" })
         .eq("id", lead.id);
 
+      await supabase.from("lead_activities").insert({
+        lead_id: lead.id,
+        type: "funnel",
+        content: `Converted to Client (${lead.name})`,
+        metadata: { clientId: created.id },
+      });
+
       logActivity({
         entity: "client",
         entityId: created.id,

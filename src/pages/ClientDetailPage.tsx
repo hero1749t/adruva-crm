@@ -978,7 +978,11 @@ const ClientDetailPage = () => {
 
         {/* Communication Tab */}
         <TabsContent value="communication">
-          <CommunicationLog entityType="client" entityId={id!} />
+          <CommunicationLog
+            entityType="client"
+            entityId={id!}
+            linkedLeadId={(client as any).source_lead_id || client.lead_id || null}
+          />
         </TabsContent>
 
         {/* Insights Tab */}
