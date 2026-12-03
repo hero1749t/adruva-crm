@@ -44,8 +44,9 @@ const ClientsPage = () => {
   // Fetch team members for assigned filter
   const { data: teamMembers = [] } = useQuery({
     queryKey: ["team-members"],
+    staleTime: 5 * 60 * 1000,
     queryFn: async () => {
-      const { data } = await supabase.from("profiles").select("id, name").eq("status", "active").order("name");
+      const { data } = await supabase.from("profiles").select("id, name, role").eq("status", "active").order("name");
       return data || [];
     },
     enabled: isOwner || isAdmin,

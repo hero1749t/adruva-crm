@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { format } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -56,6 +57,106 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Calendar as DatePickerCalendar } from "@/components/ui/calendar";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+
+/** Interactive date-time picker that opens a calendar popup when clicked. */
+function MeetingSchedulePicker({
+  value,
+  disabled,
+  onSave,
+}: {
+  value: string | null | undefined;
+  disabled?: boolean;
+  onSave: (nextIso: string | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const currentDate = value ? new Date(value) : undefined;
+  const isValidDate = Boolean(currentDate && !Number.isNaN(currentDate.getTime()));
+  const initialTime = isValidDate && currentDate ? format(currentDate, "HH:mm") : "10:00";
+  const [draftDate, setDraftDate] = useState<Date | undefined>(isValidDate ? currentDate : undefined);
+  const [draftTime, setDraftTime] = useState(initialTime);
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (nextOpen) {
+      const parsed = value ? new Date(value) : undefined;
+      const valid = Boolean(parsed && !Number.isNaN(parsed.getTime()));
+      setDraftDate(valid ? parsed : undefined);
+      setDraftTime(valid && parsed ? format(parsed, "HH:mm") : "10:00");
+    }
+    setOpen(nextOpen);
+  };
+
+  const combineLocalIso = (date: Date, timeStr: string) => {
+    const [hStr = "10", mStr = "00"] = timeStr.split(":");
+    const next = new Date(date.getFullYear(), date.getMonth(), date.getDate(), Number(hStr) || 0, Number(mStr) || 0, 0, 0);
+    return next.toISOString();
+  };
+
+  const handleApply = () => {
+    if (!draftDate) return;
+    onSave(combineLocalIso(draftDate, draftTime));
+    setOpen(false);
+  };
+
+  return (
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={disabled}
+          className="h-8 w-44 justify-start gap-2 border-border bg-muted/30 px-2.5 text-left text-xs font-normal"
+        >
+          <Calendar className="h-3.5 w-3.5 shrink-0 text-primary" />
+          <span className={cn("truncate", !isValidDate && "text-muted-foreground")}>
+            {isValidDate && currentDate ? format(currentDate, "dd MMM yyyy, hh:mm a") : "Pick date & time"}
+          </span>
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="z-50 w-auto border-border bg-card p-3" align="start">
+        <DatePickerCalendar
+          mode="single"
+          selected={draftDate}
+          onSelect={(date) => setDraftDate(date)}
+          initialFocus
+        />
+        <div className="mt-2 flex items-center gap-2 border-t border-border pt-2">
+          <Input
+            type="time"
+            value={draftTime}
+            onChange={(e) => setDraftTime(e.target.value || "10:00")}
+            className="h-8 flex-1 border-border bg-muted/30 text-xs"
+          />
+          {value && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-8 px-2 text-xs text-muted-foreground"
+              onClick={() => {
+                onSave(null);
+                setOpen(false);
+              }}
+            >
+              Clear
+            </Button>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            className="h-8 px-3 text-xs"
+            disabled={!draftDate}
+            onClick={handleApply}
+          >
+            Save
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 const MeetingsPage = () => {
   const navigate = useNavigate();
@@ -125,6 +226,7 @@ const MeetingsPage = () => {
 
   const { data: teamMembers = [] } = useQuery({
     queryKey: ["team-members"],
+    staleTime: 5 * 60 * 1000,
     queryFn: async () => {
       const { data } = await supabase
         .from("profiles")
@@ -283,9 +385,6 @@ const MeetingsPage = () => {
                 const leadAttachments = attachmentsByLead[lead.id] || [];
                 const canManageRow = canEditMeetings || lead.assigned_to === profile?.id;
                 const assignedName = (lead as any).profiles?.name || "Unassigned";
-                const localMeetingDate = lead.meeting_at
-                  ? new Date(lead.meeting_at).toISOString().slice(0, 16)
-                  : "";
 
                 return (
                   <tr key={lead.id} className="border-b border-border/50 hover:bg-primary/[0.03]">
@@ -391,20 +490,15 @@ const MeetingsPage = () => {
                     </td>
                     <td className="px-4 py-3">
                       {canManageRow ? (
-                        <div className="flex items-center gap-1.5">
-                          <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
-                          <Input
-                            type="datetime-local"
-                            defaultValue={localMeetingDate}
-                            className="h-8 w-44 border-border bg-muted/30 text-xs"
-                            onBlur={(e) => {
-                              const nextVal = e.target.value ? new Date(e.target.value).toISOString() : null;
-                              if (nextVal !== (lead.meeting_at || null)) {
-                                updateMeetingLead.mutate({ leadId: lead.id, updates: { meeting_at: nextVal } });
-                              }
-                            }}
-                          />
-                        </div>
+                        <MeetingSchedulePicker
+                          value={lead.meeting_at}
+                          disabled={updateMeetingLead.isPending}
+                          onSave={(nextVal) => {
+                            if (nextVal !== (lead.meeting_at || null)) {
+                              updateMeetingLead.mutate({ leadId: lead.id, updates: { meeting_at: nextVal } });
+                            }
+                          }}
+                        />
                       ) : (
                         <span className="text-xs text-muted-foreground">
                           {lead.meeting_at ? new Date(lead.meeting_at).toLocaleString() : "Not scheduled"}

@@ -10,6 +10,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { usePermissions, type RolePermissions } from "@/hooks/usePermissions";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { BRAND } from "@/lib/brand";
+import { preloadRoute } from "@/lib/route-preload";
 
 type NavItem = {
   icon: React.ElementType;
@@ -108,6 +109,8 @@ export function AppSidebar({ mobileOpen, onMobileClose }: AppSidebarProps) {
               <Link
                 to={item.path}
                 onClick={handleNavClick}
+                onMouseEnter={() => preloadRoute(item.path)}
+                onFocus={() => preloadRoute(item.path)}
                 className={cn(
                   "group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-200",
                   isActive

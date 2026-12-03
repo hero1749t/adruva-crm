@@ -2,7 +2,7 @@ import { lazy, Suspense } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { ThemeProvider } from "@/contexts/ThemeContext";
@@ -10,43 +10,39 @@ import { AppLayout } from "@/components/AppLayout";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import LoginPage from "@/pages/LoginPage";
 import { Loader2 } from "lucide-react";
+import { preloadRoute, routeLoaders } from "@/lib/route-preload";
+import { queryClient } from "@/lib/query-client";
 
-const DashboardPage = lazy(() => import("@/pages/DashboardPage"));
-const LeadsPage = lazy(() => import("@/pages/LeadsPage"));
-const LeadDetailPage = lazy(() => import("@/pages/LeadDetailPage"));
-const MeetingsPage = lazy(() => import("@/pages/MeetingsPage"));
-const RejectedLeadsPage = lazy(() => import("@/pages/RejectedLeadsPage"));
-const ClientsPage = lazy(() => import("@/pages/ClientsPage"));
-const ClientDetailPage = lazy(() => import("@/pages/ClientDetailPage"));
-const TasksPage = lazy(() => import("@/pages/TasksPage"));
-const CalendarPage = lazy(() => import("@/pages/CalendarPage"));
-const TeamPage = lazy(() => import("@/pages/TeamPage"));
-const SettingsPage = lazy(() => import("@/pages/SettingsPage"));
-const LogsPage = lazy(() => import("@/pages/LogsPage"));
-const PaymentsPage = lazy(() => import("@/pages/PaymentsPage"));
-const IntegrationsPage = lazy(() => import("@/pages/IntegrationsPage"));
-const ReportsPage = lazy(() => import("@/pages/ReportsPage"));
-const CustomFieldsPage = lazy(() => import("@/pages/CustomFieldsPage"));
-const ProfileSettingsPage = lazy(() => import("@/pages/ProfileSettingsPage"));
-const NotFound = lazy(() => import("@/pages/NotFound"));
-const ResetPasswordPage = lazy(() => import("@/pages/ResetPasswordPage"));
+const DashboardPage = lazy(routeLoaders.dashboard);
+const LeadsPage = lazy(routeLoaders.leads);
+const LeadDetailPage = lazy(routeLoaders.leadDetail);
+const MeetingsPage = lazy(routeLoaders.meetings);
+const RejectedLeadsPage = lazy(routeLoaders.rejectedLeads);
+const ClientsPage = lazy(routeLoaders.clients);
+const ClientDetailPage = lazy(routeLoaders.clientDetail);
+const TasksPage = lazy(routeLoaders.tasks);
+const CalendarPage = lazy(routeLoaders.calendar);
+const TeamPage = lazy(routeLoaders.team);
+const SettingsPage = lazy(routeLoaders.settings);
+const LogsPage = lazy(routeLoaders.logs);
+const PaymentsPage = lazy(routeLoaders.payments);
+const IntegrationsPage = lazy(routeLoaders.integrations);
+const ReportsPage = lazy(routeLoaders.reports);
+const CustomFieldsPage = lazy(routeLoaders.customFields);
+const ProfileSettingsPage = lazy(routeLoaders.profile);
+const NotFound = lazy(routeLoaders.notFound);
+const ResetPasswordPage = lazy(routeLoaders.resetPassword);
+
+// Start fetching the active route's JS chunk in parallel with auth/profile hydration
+if (typeof window !== "undefined") {
+  preloadRoute(window.location.pathname);
+}
 
 const PageLoader = () => (
   <div className="flex min-h-[60vh] items-center justify-center">
     <Loader2 className="h-7 w-7 animate-spin text-primary" />
   </div>
 );
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      staleTime: 30_000,
-      gcTime: 5 * 60_000,
-      refetchOnWindowFocus: false,
-      retry: 1,
-    },
-  },
-});
 
 const App = () => (
   <QueryClientProvider client={queryClient}>

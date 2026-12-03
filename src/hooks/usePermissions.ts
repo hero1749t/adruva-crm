@@ -1,134 +1,30 @@
 import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
+import { readCachedCustomRoles } from "@/lib/auth-cache";
+import {
+  ACCESS_LEVELS,
+  DEFAULT_PERMISSIONS,
+  OWNER_PERMISSIONS,
+  accessLevelToActions,
+  actionsToAccessLevel,
+  createDefaultResource,
+  fetchAndCacheCustomRoles,
+  type AccessLevel,
+  type CustomRole,
+  type ResourcePermissions,
+  type RolePermissions,
+} from "@/lib/permission-utils";
 
-// ─── Access Levels (Notion-style) ─────────────────────────────────────────────
-export type AccessLevel = "none" | "view" | "edit" | "full";
-
-export const ACCESS_LEVELS: { value: AccessLevel; label: string; description: string }[] = [
-  { value: "none", label: "None", description: "No access" },
-  { value: "view", label: "View", description: "Can view only" },
-  { value: "edit", label: "Edit", description: "Can view and edit" },
-  { value: "full", label: "Full", description: "Full access including delete" },
-];
-
-// ─── Permission structure ─────────────────────────────────────────────────────
-export interface ResourcePermissions {
-  access: AccessLevel;
-  // Granular overrides (optional)
-  create?: boolean;
-  read?: boolean;
-  update?: boolean;
-  delete?: boolean;
-}
-
-export interface RolePermissions {
-  // CRM Core
-  leads: ResourcePermissions;
-  meetings: ResourcePermissions;
-  rejectedLeads: ResourcePermissions;
-  clients: ResourcePermissions;
-  tasks: ResourcePermissions;
-  // Finance
-  invoices: ResourcePermissions;
-  payments: ResourcePermissions;
-  // Properties / Listings (Agency)
-  properties: ResourcePermissions;
-  // Campaigns & Marketing
-  campaigns: ResourcePermissions;
-  // Communications
-  communications: ResourcePermissions;
-  // Analytics & Reports
-  reports: ResourcePermissions;
-  // Administration
-  team: ResourcePermissions;
-  settings: ResourcePermissions;
-  roles: ResourcePermissions;
-  integrations: ResourcePermissions;
-  customFields: ResourcePermissions;
-  automations: ResourcePermissions;
-}
-
-export interface CustomRole {
-  id: string;
-  name: string;
-  description: string | null;
-  is_system: boolean;
-  permissions: RolePermissions;
-  created_by: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-// ─── Access level helpers ─────────────────────────────────────────────────────
-export function accessLevelToActions(level: AccessLevel): { create: boolean; read: boolean; update: boolean; delete: boolean } {
-  switch (level) {
-    case "none":
-      return { create: false, read: false, update: false, delete: false };
-    case "view":
-      return { create: false, read: true, update: false, delete: false };
-    case "edit":
-      return { create: true, read: true, update: true, delete: false };
-    case "full":
-      return { create: true, read: true, update: true, delete: true };
-    default:
-      return { create: false, read: false, update: false, delete: false };
-  }
-}
-
-export function actionsToAccessLevel(perms: { create?: boolean; read?: boolean; update?: boolean; delete?: boolean }): AccessLevel {
-  const { create, read, update, delete: del } = perms;
-  if (create && read && update && del) return "full";
-  if (create && read && update) return "edit";
-  if (read && !create && !update && !del) return "view";
-  return "none";
-}
-
-// ─── Default permissions ──────────────────────────────────────────────────────
-const createDefaultResource = (access: AccessLevel = "none"): ResourcePermissions => ({
-  access,
-  ...accessLevelToActions(access),
-});
-
-export const DEFAULT_PERMISSIONS: RolePermissions = {
-  leads: createDefaultResource("view"),
-  meetings: createDefaultResource("view"),
-  rejectedLeads: createDefaultResource("view"),
-  clients: createDefaultResource("view"),
-  tasks: createDefaultResource("view"),
-  invoices: createDefaultResource("none"),
-  payments: createDefaultResource("none"),
-  properties: createDefaultResource("none"),
-  campaigns: createDefaultResource("none"),
-  communications: createDefaultResource("view"),
-  reports: createDefaultResource("none"),
-  team: createDefaultResource("none"),
-  settings: createDefaultResource("none"),
-  roles: createDefaultResource("none"),
-  integrations: createDefaultResource("none"),
-  customFields: createDefaultResource("none"),
-  automations: createDefaultResource("none"),
-};
-
-// ─── Owner full permissions ───────────────────────────────────────────────────
-export const OWNER_PERMISSIONS: RolePermissions = {
-  leads: createDefaultResource("full"),
-  meetings: createDefaultResource("full"),
-  rejectedLeads: createDefaultResource("full"),
-  clients: createDefaultResource("full"),
-  tasks: createDefaultResource("full"),
-  invoices: createDefaultResource("full"),
-  payments: createDefaultResource("full"),
-  properties: createDefaultResource("full"),
-  campaigns: createDefaultResource("full"),
-  communications: createDefaultResource("full"),
-  reports: createDefaultResource("full"),
-  team: createDefaultResource("full"),
-  settings: createDefaultResource("full"),
-  roles: createDefaultResource("full"),
-  integrations: createDefaultResource("full"),
-  customFields: createDefaultResource("full"),
-  automations: createDefaultResource("full"),
+export {
+  ACCESS_LEVELS,
+  DEFAULT_PERMISSIONS,
+  OWNER_PERMISSIONS,
+  accessLevelToActions,
+  actionsToAccessLevel,
+  type AccessLevel,
+  type CustomRole,
+  type ResourcePermissions,
+  type RolePermissions,
 };
 
 // ─── Role presets ─────────────────────────────────────────────────────────────
@@ -397,44 +293,10 @@ export function useCustomRoles() {
     queryKey: ["custom-roles"],
     enabled: !!user?.id,
     staleTime: 5 * 60 * 1000,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("custom_roles")
-        .select("*")
-        .order("is_system", { ascending: false })
-        .order("name");
-      if (error) throw error;
-      
-      // Migrate old permission format to new format
-      return (data || []).map(role => {
-        const perms = role.permissions as any;
-        // Check if already in new format
-        if (perms?.leads?.access) {
-          const normalized = {
-            ...DEFAULT_PERMISSIONS,
-            ...perms,
-            meetings: perms.meetings || perms.leads,
-            rejectedLeads: perms.rejectedLeads || perms.leads,
-          };
-          return { ...role, permissions: normalized as RolePermissions } as CustomRole;
-        }
-        // Migrate old format
-        const migrated: Partial<RolePermissions> = {};
-        Object.entries(perms || {}).forEach(([key, actions]: [string, any]) => {
-          if (typeof actions === "object" && actions !== null) {
-            const level = actionsToAccessLevel(actions);
-            (migrated as any)[key] = { access: level, ...actions };
-          }
-        });
-        // Fill in missing resources
-        Object.keys(DEFAULT_PERMISSIONS).forEach(key => {
-          if (!(migrated as any)[key]) {
-            (migrated as any)[key] = DEFAULT_PERMISSIONS[key as keyof RolePermissions];
-          }
-        });
-        return { ...role, permissions: migrated as RolePermissions } as CustomRole;
-      });
-    },
+    gcTime: 30 * 60 * 1000,
+    initialData: () => readCachedCustomRoles<CustomRole>(user?.id),
+    initialDataUpdatedAt: 0,
+    queryFn: () => fetchAndCacheCustomRoles(user?.id),
   });
 }
 
@@ -556,6 +418,6 @@ export function usePermissions() {
     userRole,
     getAccessLevel,
     hasAccessLevel,
-    loading: authLoading || (!!profile && rolesLoading),
+    loading: authLoading || (!!profile && !isOwner && rolesLoading),
   };
 }

@@ -151,17 +151,23 @@ export function normalizePriorityTier(
   if (!raw?.trim()) return null;
   const cleaned = raw.trim().toUpperCase();
   if (isValidPriorityTier(cleaned)) return cleaned;
+  if (/^SS?(?:[\s\-_]*TIER)?$/.test(cleaned)) return "A1";
 
-  const letterMatch = cleaned.match(/\b([ABC])(?:[\s\-_]*([123]))?\b/) || cleaned.match(/^([ABC])-\d+/);
-  if (letterMatch) {
-    const letter = letterMatch[1];
-    let num = letterMatch[2];
+  const rankedMatch = cleaned.match(/^([ABC])[\s\-_]*(\d+)$/) || cleaned.match(/\b([ABC])(?:[\s\-_]*(\d+))?\b/);
+  if (rankedMatch) {
+    const letter = rankedMatch[1];
+    const rawNum = rankedMatch[2] ? Number(rankedMatch[2]) : NaN;
+    let num: string | undefined = rawNum >= 1 && rawNum <= 3 ? String(rawNum) : undefined;
+
     if (!num) {
       const score = typeof scoreRaw === "number" ? scoreRaw : Number(String(scoreRaw || "").trim());
       if (!Number.isNaN(score) && score > 0) {
         if (letter === "A") num = score >= 36 ? "1" : score >= 33 ? "2" : "3";
         else if (letter === "B") num = score >= 30 ? "1" : score >= 26 ? "2" : "3";
         else num = score >= 25 ? "1" : score >= 23 ? "2" : "3";
+      } else if (!Number.isNaN(rawNum) && rawNum >= 4) {
+        // Lower-ranked rows like A7..A20 should never be promoted to A1 (Highest)
+        num = "3";
       } else {
         num = "1";
       }

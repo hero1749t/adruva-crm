@@ -189,8 +189,14 @@ const InvoicesPage = () => {
 
   const createInvoice = useMutation({
     mutationFn: async () => {
-      const amount = parseFloat(formAmount) || 0;
-      const tax = parseFloat(formTax) || 0;
+      const amount = parseFloat(formAmount);
+      const tax = formTax === "" ? 0 : parseFloat(formTax);
+      if (!Number.isFinite(amount) || amount <= 0) {
+        throw new Error("Amount must be greater than 0.");
+      }
+      if (!Number.isFinite(tax) || tax < 0) {
+        throw new Error("Tax cannot be negative.");
+      }
       const { error } = await supabase.from("invoices").insert({
         client_id: formClientId,
         amount,
@@ -279,10 +285,19 @@ const InvoicesPage = () => {
     setFormInstallmentType("monthly");
   };
 
+  const sanitizeNonNegativeInput = (value: string) => {
+    if (value === "") return "";
+    const parsed = parseFloat(value);
+    if (value.includes("-") || (Number.isFinite(parsed) && parsed < 0)) {
+      return "";
+    }
+    return value;
+  };
+
   const handleClientSelect = (clientId: string) => {
     setFormClientId(clientId);
     const client = clients.find((item) => item.id === clientId);
-    if (client?.monthly_payment) {
+    if (client?.monthly_payment && Number(client.monthly_payment) > 0) {
       setFormAmount(String(client.monthly_payment));
     }
   };
@@ -409,11 +424,27 @@ const InvoicesPage = () => {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="mb-1 block font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">Amount</label>
-                    <Input type="number" value={formAmount} onChange={(e) => setFormAmount(e.target.value)} />
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={formAmount}
+                      onWheel={(e) => e.currentTarget.blur()}
+                      onKeyDown={(e) => { if (e.key === "-") e.preventDefault(); }}
+                      onChange={(e) => setFormAmount(sanitizeNonNegativeInput(e.target.value))}
+                    />
                   </div>
                   <div>
                     <label className="mb-1 block font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">Tax</label>
-                    <Input type="number" value={formTax} onChange={(e) => setFormTax(e.target.value)} />
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={formTax}
+                      onWheel={(e) => e.currentTarget.blur()}
+                      onKeyDown={(e) => { if (e.key === "-") e.preventDefault(); }}
+                      onChange={(e) => setFormTax(sanitizeNonNegativeInput(e.target.value))}
+                    />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
@@ -478,7 +509,7 @@ const InvoicesPage = () => {
                 <div className="flex gap-2">
                   <Button
                     className="flex-1"
-                    disabled={!formClientId || !formAmount || !formDueDate || createInvoice.isPending}
+                    disabled={!formClientId || !(parseFloat(formAmount) > 0) || (formTax !== "" && parseFloat(formTax) < 0) || !formDueDate || createInvoice.isPending}
                     onClick={() => createInvoice.mutate()}
                   >
                     {createInvoice.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Create Invoice"}

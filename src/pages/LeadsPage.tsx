@@ -110,6 +110,7 @@ const LeadsPage = () => {
         .select("*, profiles!leads_assigned_to_fkey(name)", { count: "exact" })
         .eq("is_deleted", false)
         .neq("status", "rejected")
+        .or("moved_to_meeting.is.null,moved_to_meeting.eq.false")
         .order("created_at", { ascending: false })
         .range(from, to);
 
@@ -172,6 +173,7 @@ const LeadsPage = () => {
         .select("*, profiles!leads_assigned_to_fkey(name)")
         .eq("is_deleted", false)
         .neq("status", "rejected")
+        .or("moved_to_meeting.is.null,moved_to_meeting.eq.false")
         .order("created_at", { ascending: false });
 
       if (visibilityMode === "own_only" && profile?.id) {
@@ -199,6 +201,7 @@ const LeadsPage = () => {
 
   const { data: teamMembers = [] } = useQuery({
     queryKey: ["team-members"],
+    staleTime: 5 * 60 * 1000,
     queryFn: async () => {
       const { data } = await supabase
         .from("profiles")

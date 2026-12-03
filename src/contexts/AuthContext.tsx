@@ -1,5 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, ReactNode } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { clearAuthCaches, readCachedProfile, writeCachedProfile } from "@/lib/auth-cache";
+import { fetchAndCacheCustomRoles } from "@/lib/permission-utils";
+import { queryClient } from "@/lib/query-client";
 import type { User } from "@supabase/supabase-js";
 
 type UserRole = "owner" | "admin" | "team" | "task_manager";
@@ -44,6 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .single();
 
       if (error || !data) {
+        clearAuthCaches();
         await supabase.auth.signOut();
         setUser(null);
         setProfile(null);
@@ -51,13 +55,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       if (data.status === "inactive") {
+        clearAuthCaches();
         await supabase.auth.signOut();
         setUser(null);
         setProfile(null);
         throw new Error("Inactive account");
       }
 
-      setProfile({ ...data, email, role: data.role as UserRole });
+      const resolvedProfile: Profile = { ...data, email, role: data.role as UserRole };
+      writeCachedProfile(userId, resolvedProfile);
+      setProfile(resolvedProfile);
     })().finally(() => {
       if (inFlightProfileFetch.current?.userId === userId) {
         inFlightProfileFetch.current = null;
@@ -69,40 +76,56 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   useEffect(() => {
+    let mounted = true;
+
+    const hydrateSession = (sessionUser: User | null) => {
+      if (!mounted) return;
+      setUser(sessionUser);
+      if (!sessionUser) {
+        clearAuthCaches();
+        queryClient.removeQueries({ queryKey: ["custom-roles"] });
+        setProfile(null);
+        setLoading(false);
+        return;
+      }
+
+      // Unblock UI immediately on refresh with cached active profile while revalidating
+      const cachedProfile = readCachedProfile<Profile>(sessionUser.id);
+      if (cachedProfile) {
+        setProfile(cachedProfile);
+        setLoading(false);
+      }
+
+      // Run profile verification and custom roles prefetch concurrently on cold load
+      void queryClient.prefetchQuery({
+        queryKey: ["custom-roles"],
+        queryFn: () => fetchAndCacheCustomRoles(sessionUser.id),
+        staleTime: 5 * 60 * 1000,
+      });
+
+      fetchProfile(sessionUser.id, sessionUser.email)
+        .catch(() => undefined)
+        .finally(() => {
+          if (mounted) setLoading(false);
+        });
+    };
+
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (_event, session) => {
-        setUser(session?.user ?? null);
-        if (session?.user) {
-          setTimeout(() => {
-            fetchProfile(session.user.id, session.user.email)
-              .catch(() => undefined)
-              .finally(() => {
-                setLoading(false);
-              });
-          }, 0);
-        } else {
-          setProfile(null);
-          setLoading(false);
-        }
+      (_event, session) => {
+        hydrateSession(session?.user ?? null);
       }
     );
 
     supabase.auth.getSession().then(({ data: { session } }) => {
-      setUser(session?.user ?? null);
-      if (session?.user) {
-        fetchProfile(session.user.id, session.user.email)
-          .catch(() => undefined)
-          .finally(() => {
-            setLoading(false);
-          });
-      } else {
-        setLoading(false);
-      }
+      hydrateSession(session?.user ?? null);
     }).catch(() => {
-      setLoading(false);
+      if (mounted) setLoading(false);
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
   const signIn = async (email: string, password: string) => {
@@ -128,6 +151,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const signOut = async () => {
+    clearAuthCaches();
     await supabase.auth.signOut();
     setUser(null);
     setProfile(null);
