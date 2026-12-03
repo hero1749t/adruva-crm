@@ -1,6 +1,6 @@
 function isAllowedOrigin(origin) {
   if (!origin) return false;
-  if (origin === "https://adruvawebtech.online" || origin.endsWith(".adruvawebtech.online")) return true;
+  if (origin === "https://adruvawebtest.online" || origin.endsWith(".adruvawebtest.online")) return true;
   if (origin === "https://adruvawebtest.com" || origin.endsWith(".adruvawebtest.com")) return true;
   if (/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/i.test(origin)) return true;
   if (/^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin)) return true;
