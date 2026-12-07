@@ -115,31 +115,19 @@ export function ClientAIInsights({ clientId }: { clientId: string }) {
   const generateInsights = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke("client-ai-insights", {
-        body: { clientId },
-      });
-
-      if (error) throw error;
-      if (data?.error) throw new Error(data.error);
-
-      setInsights(data);
+      const localInsights = await generateLocalInsights();
+      setInsights(localInsights);
       setHasGenerated(true);
+      toast({
+        title: "Insights generated",
+        description: "Computed from live client tasks, billing status, and recent activity.",
+      });
     } catch (err: any) {
-      try {
-        const fallbackInsights = await generateLocalInsights();
-        setInsights(fallbackInsights);
-        setHasGenerated(true);
-        toast({
-          title: "AI insights ready",
-          description: "Live AI function was unavailable, so a local insights fallback was used.",
-        });
-      } catch (fallbackError: any) {
-        toast({
-          title: "Failed to generate insights",
-          description: fallbackError.message || err.message || "Please try again later",
-          variant: "destructive",
-        });
-      }
+      toast({
+        title: "Failed to generate insights",
+        description: err?.message || "Please try again later",
+        variant: "destructive",
+      });
     } finally {
       setLoading(false);
     }

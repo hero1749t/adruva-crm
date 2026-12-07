@@ -43,7 +43,6 @@ import { WeeklyReportPreviewButton } from "@/components/WeeklyReportPreview";
 import { ServiceTemplatesSettings } from "@/components/settings/ServiceTemplatesSettings";
 import { AutomationEngineSettings } from "@/components/settings/AutomationEngineSettings";
 import { sendWeeklyReport } from "@/lib/weekly-report";
-import { invokeSupabaseFunction } from "@/lib/supabase-function-fallback";
 
 type TaskPriority = Database["public"]["Enums"]["task_priority"];
 
@@ -148,13 +147,8 @@ const CronJobsMonitor = () => {
   const { data: jobs = [], isLoading, refetch, isFetching } = useQuery<CronJob[]>({
     queryKey: ["cron-jobs-status"],
     queryFn: async () => {
-      const functionResult = await invokeSupabaseFunction("cron-status");
-      if (!functionResult.missing && functionResult.data?.jobs) {
-        return functionResult.data.jobs || [];
-      }
-
       const { data, error } = await supabase.rpc("get_cron_jobs");
-      if (!error && Array.isArray(data)) {
+      if (!error && Array.isArray(data) && data.length > 0) {
         return data as CronJob[];
       }
 

@@ -169,11 +169,11 @@ export function InvoicePreviewDialog({
         }
         result = json;
       } else {
-        // Fallback when running `vite dev` locally without Vercel /api runtime
+        // Fallback when running `vite dev` locally without Worker /api runtime
         const fnResp = await invokeSupabaseFunction("send-invoice", payload);
         if (fnResp.missing || !fnResp.data) {
           throw new Error(
-            "Local dev server does not run /api/send-invoice. Test email delivery on the live Vercel deployment or deploy the send-invoice function."
+            "Local dev server does not run /api/send-invoice. Test email delivery on the live Cloudflare Workers deployment."
           );
         }
         result = fnResp.data;

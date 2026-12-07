@@ -39,13 +39,13 @@ export function LeadSourceChart({ data }: LeadSourceChartProps) {
         <p className="py-12 text-center text-sm text-muted-foreground">No lead source data yet</p>
       ) : (
         <ResponsiveContainer width="100%" height={320}>
-          <PieChart>
+          <PieChart margin={{ top: 12, right: 40, bottom: 8, left: 40 }}>
             <Pie
               data={data}
               cx="50%"
               cy="50%"
-              innerRadius={55}
-              outerRadius={100}
+              innerRadius={48}
+              outerRadius={76}
               paddingAngle={3}
               dataKey="value"
               label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
