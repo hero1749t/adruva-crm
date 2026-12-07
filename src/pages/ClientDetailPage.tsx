@@ -32,8 +32,9 @@ import { CustomFieldsSection } from "@/components/CustomFieldsSection";
 import { LeadPdfAttachments } from "@/components/leads/LeadPdfAttachments";
 import { PropertyMultiSelect } from "@/components/PropertyMultiSelect";
 import { getPropertyOptionLabels, useEntityPropertyOptions } from "@/lib/property-options";
-import { runPaymentAutomationSweep } from "@/lib/payment-automation";
+import { runPaymentAutomationSweep, syncClientAfterInvoiceUpdate } from "@/lib/payment-automation";
 import { calculateNextInvoicePaymentDate } from "@/lib/invoice-schedule";
+import { InvoicePreviewDialog } from "@/components/invoices/InvoicePreviewDialog";
 
 type ClientStatus = Database["public"]["Enums"]["client_status"];
 type BillingStatus = Database["public"]["Enums"]["billing_status"];
@@ -78,7 +79,11 @@ const ClientDetailPage = () => {
   const { can, isOwner: permOwner, isAdmin } = usePermissions();
   const isOwnerOrAdmin = permOwner || isAdmin || can("clients", "update");
   const isOwner = permOwner || can("clients", "delete");
+  const canEditInvoices = permOwner || isAdmin || can("invoices", "update") || can("invoices", "create");
+  const canDeleteInvoices = permOwner || can("invoices", "delete");
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [previewInvoice, setPreviewInvoice] = useState<any | null>(null);
+  const [deleteInvoiceTarget, setDeleteInvoiceTarget] = useState<any | null>(null);
   const { sourceOptions, businessTypeOptions, serviceInterestOptions } = useEntityPropertyOptions("client");
 
   const [editingField, setEditingField] = useState<string | null>(null);
@@ -151,7 +156,7 @@ const ClientDetailPage = () => {
     enabled: !!id,
   });
 
-  // Fetch team members for assign dropdown - only show team/task_manager (not owner/admin)
+  // Fetch all active team members for account manager dropdown so owner/admin managers never render blank
   const { data: teamMembers = [] } = useQuery({
     queryKey: ["team-members-assignable"],
     queryFn: async () => {
@@ -159,7 +164,6 @@ const ClientDetailPage = () => {
         .from("profiles")
         .select("id, name, role")
         .eq("status", "active")
-        .in("role", ["team", "task_manager"])
         .order("name");
       return data || [];
     },
@@ -196,9 +200,13 @@ const ClientDetailPage = () => {
     mutationFn: async ({ invoiceId, updates }: { invoiceId: string; updates: Record<string, unknown> }) => {
       const { error } = await supabase.from("invoices").update(updates).eq("id", invoiceId);
       if (error) throw error;
+      await syncClientAfterInvoiceUpdate(id!);
     },
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["client", id] });
+      queryClient.invalidateQueries({ queryKey: ["client-tasks", id] });
       queryClient.invalidateQueries({ queryKey: ["client-invoices", id] });
+      queryClient.invalidateQueries({ queryKey: ["tasks"] });
       queryClient.invalidateQueries({ queryKey: ["invoices"] });
       queryClient.invalidateQueries({ queryKey: ["clients"] });
       queryClient.invalidateQueries({ queryKey: ["clients-dashboard"] });
@@ -213,10 +221,17 @@ const ClientDetailPage = () => {
     mutationFn: async (invoiceId: string) => {
       const { error } = await supabase.from("invoices").delete().eq("id", invoiceId);
       if (error) throw error;
+      await syncClientAfterInvoiceUpdate(id!);
     },
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["client", id] });
+      queryClient.invalidateQueries({ queryKey: ["client-tasks", id] });
       queryClient.invalidateQueries({ queryKey: ["client-invoices", id] });
+      queryClient.invalidateQueries({ queryKey: ["tasks"] });
       queryClient.invalidateQueries({ queryKey: ["invoices"] });
+      queryClient.invalidateQueries({ queryKey: ["clients"] });
+      queryClient.invalidateQueries({ queryKey: ["clients-dashboard"] });
+      setDeleteInvoiceTarget(null);
       toast({ title: "Invoice deleted" });
     },
     onError: (err: Error) => {
@@ -678,7 +693,7 @@ const ClientDetailPage = () => {
 
             {tasks.length === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">
-                No tasks yet. Tasks are auto-created when a lead is won.
+                No tasks yet. Use Apply Service Template above or create a task from the Tasks page.
               </p>
             ) : (
               <div className="space-y-2">
@@ -791,14 +806,14 @@ const ClientDetailPage = () => {
           </div>
 
           <div className="rounded-xl border border-border bg-card overflow-hidden">
-            <div className={`grid gap-2 border-b border-border bg-surface px-4 py-2.5 ${isOwnerOrAdmin ? "grid-cols-[1fr_110px_110px_110px_120px_120px_90px]" : "grid-cols-[1fr_100px_100px_100px_120px_120px]"}`}>
+            <div className="grid gap-2 border-b border-border bg-surface px-4 py-2.5 grid-cols-[1fr_110px_110px_110px_120px_120px_110px]">
               <span className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Invoice</span>
               <span className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Amount</span>
               <span className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Due Date</span>
               <span className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Payment</span>
               <span className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Last Paid</span>
               <span className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Next Due</span>
-              {isOwnerOrAdmin && <span className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Actions</span>}
+              <span className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Actions</span>
             </div>
             {invoices.length === 0 ? (
               <div className="px-4 py-8 text-center text-sm text-muted-foreground">No invoices yet</div>
@@ -812,10 +827,10 @@ const ClientDetailPage = () => {
                   cancelled: "bg-muted text-muted-foreground",
                 };
                 return (
-                  <div key={inv.id} className={`grid items-center gap-2 border-b border-border/50 px-4 py-2.5 ${isOwnerOrAdmin ? "grid-cols-[1fr_110px_110px_110px_120px_120px_90px]" : "grid-cols-[1fr_100px_100px_100px_120px_120px]"}`}>
+                  <div key={inv.id} className="grid items-center gap-2 border-b border-border/50 px-4 py-2.5 grid-cols-[1fr_110px_110px_110px_120px_120px_110px]">
                     <div className="space-y-1">
                       <span className="text-sm font-medium text-foreground">{inv.invoice_number}</span>
-                      {isOwnerOrAdmin ? (
+                      {canEditInvoices ? (
                         <Select
                           value={inv.installment_type || "monthly"}
                           onValueChange={(value) => updateInvoice.mutate({
@@ -845,7 +860,7 @@ const ClientDetailPage = () => {
                       )}
                     </div>
                     <span className="text-sm text-foreground">₹{Number(inv.total_amount).toLocaleString()}</span>
-                    {isOwnerOrAdmin ? (
+                    {canEditInvoices ? (
                       <Input
                         type="date"
                         className="h-8"
@@ -872,7 +887,7 @@ const ClientDetailPage = () => {
                         {new Date(inv.due_date).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
                       </span>
                     )}
-                    {isOwnerOrAdmin ? (
+                    {canEditInvoices ? (
                       <Select
                         value={inv.payment_status || "due"}
                         onValueChange={(value) => {
@@ -881,7 +896,7 @@ const ClientDetailPage = () => {
                             invoiceId: inv.id,
                             updates: {
                               payment_status: value,
-                              status: value === "paid" ? "paid" : value === "overdue" ? "overdue" : inv.status,
+                              status: value === "paid" ? "paid" : value === "overdue" ? "overdue" : inv.status === "draft" ? "draft" : "sent",
                               last_payment_date: value === "paid" ? paidOn : value === "due" ? null : inv.last_payment_date,
                               next_payment_date: value === "paid"
                                 ? getNextDueFromInvoice(inv, paidOn)
@@ -906,7 +921,7 @@ const ClientDetailPage = () => {
                         {inv.payment_status || inv.status}
                       </span>
                     )}
-                    {isOwnerOrAdmin ? (
+                    {canEditInvoices ? (
                       <Input
                         type="date"
                         className="h-8"
@@ -928,7 +943,7 @@ const ClientDetailPage = () => {
                     ) : (
                       <span className="text-xs text-muted-foreground">{inv.last_payment_date || "—"}</span>
                     )}
-                    {(inv.installment_type || "monthly") === "twice_a_month" && isOwnerOrAdmin ? (
+                    {canEditInvoices ? (
                       <Input
                         type="date"
                         className="h-8"
@@ -947,28 +962,38 @@ const ClientDetailPage = () => {
                           : "Auto monthly"}
                       </span>
                     )}
-                    {isOwnerOrAdmin && (
-                      <div className="flex items-center justify-end gap-1">
+                    <div className="flex items-center justify-end gap-1">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 text-xs"
+                        onClick={() =>
+                          setPreviewInvoice({
+                            ...inv,
+                            clients: {
+                              client_name: client.client_name,
+                              company_name: client.company_name,
+                              email: client.email,
+                              phone: client.phone,
+                              plan: client.plan,
+                              services: client.services,
+                            },
+                          })
+                        }
+                      >
+                        View
+                      </Button>
+                      {canDeleteInvoices && (
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="h-7 text-xs"
-                          onClick={() => navigate(`/invoices`)}
+                          className="h-7 text-xs text-destructive"
+                          onClick={() => setDeleteInvoiceTarget(inv)}
                         >
-                          View
+                          Delete
                         </Button>
-                        {isOwner && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 text-xs text-destructive"
-                            onClick={() => deleteInvoice.mutate(inv.id)}
-                          >
-                            Delete
-                          </Button>
-                        )}
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
                 );
               })
@@ -1005,6 +1030,42 @@ const ClientDetailPage = () => {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <AlertDialog open={!!deleteInvoiceTarget} onOpenChange={(open) => { if (!open) setDeleteInvoiceTarget(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete invoice {deleteInvoiceTarget?.invoice_number || ""}?</AlertDialogTitle>
+            <AlertDialogDescription>This will permanently delete this invoice and cannot be undone.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={deleteInvoice.isPending}
+              onClick={(e) => {
+                e.preventDefault();
+                if (deleteInvoiceTarget?.id) {
+                  logActivity({ entity: "invoice", entityId: deleteInvoiceTarget.id, action: "deleted", metadata: { invoice: deleteInvoiceTarget.invoice_number } });
+                  deleteInvoice.mutate(deleteInvoiceTarget.id);
+                }
+              }}
+            >
+              {deleteInvoice.isPending ? "Deleting..." : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <InvoicePreviewDialog
+        open={!!previewInvoice}
+        onOpenChange={(open) => { if (!open) setPreviewInvoice(null); }}
+        invoice={previewInvoice}
+        templateNames={templateAssignments.map((a: any) => a.service_templates?.name).filter(Boolean)}
+        canSend={canEditInvoices}
+        onSent={() => {
+          queryClient.invalidateQueries({ queryKey: ["client-invoices", id] });
+          queryClient.invalidateQueries({ queryKey: ["invoices"] });
+        }}
+      />
     </div>
   );
 };

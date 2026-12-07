@@ -422,6 +422,36 @@ export function exportClientsCsv(
   URL.revokeObjectURL(url);
 }
 
+export function exportTasksCsv(tasks: any[]) {
+  const headers = ["task_title", "client", "priority", "status", "assigned_to", "deadline", "completed_at", "notes"];
+  const headerRow = headers.map((h) => escapeCsvField(h)).join(",");
+  const rows = tasks.map((task) => {
+    const clientName = task.business_name || task.clients?.company_name || task.clients?.client_name || "";
+    const assignedName = task.profiles?.name || "Unassigned";
+    return [
+      task.task_title || "",
+      clientName,
+      task.priority || "",
+      task.status || "",
+      assignedName,
+      task.deadline ? String(task.deadline).slice(0, 10) : "",
+      task.completed_at ? String(task.completed_at).slice(0, 10) : "",
+      task.notes || "",
+    ]
+      .map((val) => escapeCsvField(String(val)))
+      .join(",");
+  });
+  const csv = [headerRow, ...rows].join("\n");
+
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `tasks-export-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 export interface ImportResult {
   success: number;
   errors: { row: number; message: string }[];

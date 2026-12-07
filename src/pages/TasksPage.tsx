@@ -37,6 +37,7 @@ import NewTaskDialog from "@/components/NewTaskDialog";
 import { useDebounce } from "@/hooks/use-debounce";
 import { getAssignmentVisibilityMode } from "@/lib/assignment-visibility";
 import { runPaymentAutomationSweep } from "@/lib/payment-automation";
+import { exportTasksCsv } from "@/lib/csv-utils";
 
 const taskPriorityConfig: Record<string, { label: string; color: string }> = {
   urgent: { label: "Urgent", color: "bg-destructive/20 text-destructive" },
@@ -75,9 +76,26 @@ const TasksPage = () => {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { can, isOwner, isAdmin } = usePermissions();
-  const isOwnerOrAdmin = can("tasks", "create") || can("tasks", "update");
+  const canCreateTasks = can("tasks", "create") || isOwner || isAdmin;
+  const canDeleteTasks = can("tasks", "delete") || isOwner || isAdmin;
+  const isOwnerOrAdmin = can("tasks", "create") || can("tasks", "update") || isOwner || isAdmin;
+  const canSelectTasks = isOwnerOrAdmin || canDeleteTasks;
   const showAssignedFilter = isOwner || isAdmin;
   const visibilityMode = getAssignmentVisibilityMode(profile);
+
+  useEffect(() => {
+    const paramStatus = searchParams.get("status");
+    if (!paramStatus) return;
+    if (paramStatus === "completed") {
+      setViewFilter("completed");
+      setStatusFilter("all");
+      setPage(1);
+    } else if (paramStatus in taskStatusConfig) {
+      setViewFilter("active");
+      setStatusFilter(paramStatus);
+      setPage(1);
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     runPaymentAutomationSweep().catch(() => undefined);
@@ -183,25 +201,26 @@ const TasksPage = () => {
   const bulkAssign = useMutation({
     mutationFn: async () => {
       const ids = Array.from(selected);
-      const { error } = await supabase.from("tasks").update({ assigned_to: bulkAssignTo || null }).in("id", ids);
+      const nextAssignee = bulkAssignTo === "unassigned" || !bulkAssignTo ? null : bulkAssignTo;
+      const { error } = await supabase.from("tasks").update({ assigned_to: nextAssignee }).in("id", ids);
       if (error) throw error;
-      const assigneeName = teamMembers.find((m) => m.id === bulkAssignTo)?.name || "Unassigned";
+      const assigneeName = teamMembers.find((m) => m.id === nextAssignee)?.name || "Unassigned";
       for (const id of ids) {
         const task = tasks.find((t) => t.id === id);
         logActivity({ entity: "task", entityId: id, action: "assigned", metadata: { title: task?.task_title, to: assigneeName } });
       }
-      if (bulkAssignTo) {
+      if (nextAssignee) {
         for (const id of ids) {
           const task = tasks.find((t) => t.id === id);
           const clientName = (task as any)?.clients?.client_name;
           notifyTaskAssignmentInApp({
             taskId: id,
             taskTitle: task?.task_title || "",
-            assignedToId: bulkAssignTo,
+            assignedToId: nextAssignee,
             assignedToName: assigneeName,
             clientName,
           });
-          notifyTaskAssigned({ taskTitle: task?.task_title || "", assignedToId: bulkAssignTo, assignedToName: assigneeName, clientName, deadline: task?.deadline });
+          notifyTaskAssigned({ taskTitle: task?.task_title || "", assignedToId: nextAssignee, assignedToName: assigneeName, clientName, deadline: task?.deadline });
         }
       }
     },
@@ -274,9 +293,67 @@ const TasksPage = () => {
         </div>
         <div className="flex gap-2">
           {isOwnerOrAdmin && (
-            <Button variant="outline" size="sm" className="gap-2"><Download className="h-4 w-4" /> Export</Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-2"
+              onClick={async () => {
+                let exportQuery = supabase
+                  .from("tasks")
+                  .select("*, clients!tasks_client_id_fkey(client_name, company_name), profiles!tasks_assigned_to_fkey(name)")
+                  .order("deadline", { ascending: true })
+                  .limit(1000);
+                if (visibilityMode === "own_only" && profile?.id) {
+                  exportQuery = exportQuery.eq("assigned_to", profile.id);
+                } else if (visibilityMode === "own_or_unassigned" && profile?.id) {
+                  exportQuery = exportQuery.or(`assigned_to.eq.${profile.id},assigned_to.is.null`);
+                }
+                if (viewFilter === "active") {
+                  exportQuery = exportQuery.in("status", ["pending", "in_progress", "overdue", "paused"]);
+                } else {
+                  exportQuery = exportQuery.eq("status", "completed");
+                }
+                if (statusFilter !== "all") exportQuery = exportQuery.eq("status", statusFilter as any);
+                if (priorityFilter !== "all") exportQuery = exportQuery.eq("priority", priorityFilter as any);
+                if (debouncedSearch) exportQuery = exportQuery.ilike("task_title", `%${debouncedSearch}%`);
+                if (visibilityMode === "all" && assignedFilter !== "all") {
+                  exportQuery = assignedFilter === "unassigned"
+                    ? exportQuery.is("assigned_to", null)
+                    : exportQuery.eq("assigned_to", assignedFilter);
+                }
+                if (dateFilter !== "all") {
+                  const now = new Date();
+                  let startDate = "";
+                  let endDate = "";
+                  if (dateFilter === "today") {
+                    startDate = now.toISOString().split("T")[0];
+                  } else if (dateFilter === "yesterday") {
+                    const yesterday = new Date(now);
+                    yesterday.setDate(yesterday.getDate() - 1);
+                    startDate = yesterday.toISOString().split("T")[0];
+                    endDate = now.toISOString().split("T")[0];
+                  } else if (dateFilter === "this_week") {
+                    const weekStart = new Date(now);
+                    weekStart.setDate(now.getDate() - now.getDay());
+                    startDate = weekStart.toISOString().split("T")[0];
+                  } else if (dateFilter === "this_month") {
+                    startDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+                  }
+                  if (startDate) exportQuery = exportQuery.gte("deadline", startDate);
+                  if (endDate) exportQuery = exportQuery.lt("deadline", endDate);
+                }
+                const { data: allRows } = await exportQuery;
+                const rowsToExport = allRows || [];
+                exportTasksCsv(rowsToExport);
+                toast({ title: `Exported ${rowsToExport.length} task(s)` });
+              }}
+            >
+              <Download className="h-4 w-4" /> Export
+            </Button>
           )}
-          <Button size="sm" className="gap-2" onClick={() => setNewTaskOpen(true)}><Plus className="h-4 w-4" /> New Task</Button>
+          {canCreateTasks && (
+            <Button size="sm" className="gap-2" onClick={() => setNewTaskOpen(true)}><Plus className="h-4 w-4" /> New Task</Button>
+          )}
         </div>
       </div>
 
@@ -302,7 +379,7 @@ const TasksPage = () => {
                   </Button>
                 </>
               )}
-              {isOwner && (
+              {canDeleteTasks && (
                 <Button variant="outline" size="sm" className="gap-2 border-destructive/30 text-destructive hover:bg-destructive/10" onClick={() => setDeleteDialogOpen(true)}>
                   <Trash2 className="h-4 w-4" /> Delete
                 </Button>
@@ -313,7 +390,7 @@ const TasksPage = () => {
         )}
 
         <div className="flex flex-wrap items-center gap-3">
-        {profile?.id && profile.role === "owner" && (
+        {profile?.id && (profile.role === "owner" || profile.role === "admin") && (
           <Button
             variant={assignedFilter === profile.id ? "default" : "outline"}
             size="sm"
@@ -368,7 +445,7 @@ const TasksPage = () => {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border bg-surface">
-              {isOwnerOrAdmin && (
+              {canSelectTasks && (
                 <th className="w-10 px-3 py-3"><Checkbox checked={allSelected && tasks.length > 0} onCheckedChange={toggleAll} aria-label="Select all" /></th>
               )}
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Task</th>
@@ -383,13 +460,13 @@ const TasksPage = () => {
             {isLoading ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <tr key={i} className="border-b border-border/50">
-                  {Array.from({ length: isOwnerOrAdmin ? 7 : 6 }).map((_, j) => (
+                  {Array.from({ length: canSelectTasks ? 7 : 6 }).map((_, j) => (
                     <td key={j} className="px-4 py-3"><div className="h-4 w-24 animate-pulse rounded bg-muted" /></td>
                   ))}
                 </tr>
               ))
             ) : tasks.length === 0 ? (
-              <tr><td colSpan={isOwnerOrAdmin ? 7 : 6} className="px-4 py-12 text-center text-muted-foreground">No tasks found</td></tr>
+              <tr><td colSpan={canSelectTasks ? 7 : 6} className="px-4 py-12 text-center text-muted-foreground">No tasks found</td></tr>
             ) : (
               tasks.map((task) => {
                 const priorityConf = taskPriorityConfig[task.priority || "medium"];
@@ -398,6 +475,7 @@ const TasksPage = () => {
                 const clientName = task.business_name || (task as any).clients?.company_name || (task as any).clients?.client_name || "—";
                 const assignedName = (task as any).profiles?.name || "Unassigned";
                 const isSelected = selected.has(task.id);
+                const canManageTask = isOwnerOrAdmin || task.assigned_to === profile?.id;
                 return (
                   <tr
                     key={task.id}
@@ -408,7 +486,7 @@ const TasksPage = () => {
                     )}
                     onClick={() => setDetailTask(task)}
                   >
-                    {isOwnerOrAdmin && (
+                    {canSelectTasks && (
                       <td className="w-10 px-3 py-3" onClick={(e) => e.stopPropagation()}>
                         <Checkbox checked={isSelected} onCheckedChange={() => toggleSelect(task.id)} aria-label={`Select ${task.task_title}`} />
                       </td>
@@ -423,6 +501,7 @@ const TasksPage = () => {
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                       <Select
                         value={task.priority || "medium"}
+                        disabled={!canManageTask}
                         onValueChange={async (v) => {
                           const oldPriority = task.priority || "medium";
                           const { error } = await supabase.from("tasks").update({ priority: v as any }).eq("id", task.id);
@@ -445,6 +524,7 @@ const TasksPage = () => {
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                       <Select
                         value={task.status || "pending"}
+                        disabled={!canManageTask}
                         onValueChange={async (v) => {
                           const updates: any = { status: v };
                           if (v === "completed") updates.completed_at = new Date().toISOString();
@@ -538,6 +618,7 @@ const TasksPage = () => {
           <Select value={bulkAssignTo} onValueChange={setBulkAssignTo}>
             <SelectTrigger className="w-full border-border"><SelectValue placeholder="Select team member" /></SelectTrigger>
             <SelectContent>
+              <SelectItem value="unassigned">Unassigned</SelectItem>
               {teamMembers.map((m) => (<SelectItem key={m.id} value={m.id}>{m.name} ({m.role})</SelectItem>))}
             </SelectContent>
           </Select>

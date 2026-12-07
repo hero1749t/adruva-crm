@@ -45,7 +45,14 @@ const NewTaskDialog = ({ open, onOpenChange, defaultDate }: NewTaskDialogProps) 
   const [title, setTitle] = useState("");
   const [clientId, setClientId] = useState("");
   const [priority, setPriority] = useState<TaskPriority>("medium");
+  const [deadlineDate, setDeadlineDate] = useState(() => format(defaultDate, "yyyy-MM-dd"));
   const [notes, setNotes] = useState("");
+
+  useEffect(() => {
+    if (open) {
+      setDeadlineDate(format(defaultDate, "yyyy-MM-dd"));
+    }
+  }, [open, defaultDate]);
 
   const { data: clients = [] } = useQuery({
     queryKey: ["clients-select"],
@@ -53,7 +60,7 @@ const NewTaskDialog = ({ open, onOpenChange, defaultDate }: NewTaskDialogProps) 
       const { data } = await supabase
         .from("clients")
         .select("id, client_name")
-        .eq("status", "active")
+        .in("status", ["new", "active", "paused"])
         .order("client_name");
       return data || [];
     },
@@ -82,13 +89,17 @@ const NewTaskDialog = ({ open, onOpenChange, defaultDate }: NewTaskDialogProps) 
     }
   }, [open, isOwnerOrAdmin, profile?.id]);
 
+  const resolvedDeadline = deadlineDate
+    ? new Date(`${deadlineDate}T${format(defaultDate, "HH:mm:ss")}`)
+    : defaultDate;
+
   const createTask = useMutation({
     mutationFn: async () => {
       const { data, error } = await supabase.from("tasks").insert({
         task_title: title,
         client_id: clientId,
         priority,
-        deadline: defaultDate.toISOString(),
+        deadline: resolvedDeadline.toISOString(),
         assigned_to: assignedTo || null,
         notes: notes || null,
         status: "pending",
@@ -98,7 +109,7 @@ const NewTaskDialog = ({ open, onOpenChange, defaultDate }: NewTaskDialogProps) 
     },
     onSuccess: (result) => {
       logActivity({ entity: "task", entityId: result.id, action: "created", metadata: { name: title } });
-      toast({ title: "Task created", description: `"${title}" added for ${format(defaultDate, "MMM d, yyyy")}` });
+      toast({ title: "Task created", description: `"${title}" added for ${format(resolvedDeadline, "MMM d, yyyy")}` });
       // Notify assigned member
       if (assignedTo) {
         const member = teamMembers.find((m) => m.id === assignedTo);
@@ -115,7 +126,7 @@ const NewTaskDialog = ({ open, onOpenChange, defaultDate }: NewTaskDialogProps) 
           assignedToId: assignedTo,
           assignedToName: member?.name,
           clientName: client?.client_name,
-          deadline: defaultDate.toISOString(),
+          deadline: resolvedDeadline.toISOString(),
         });
       }
       queryClient.invalidateQueries({ queryKey: ["calendar-tasks"] });
@@ -144,7 +155,7 @@ const NewTaskDialog = ({ open, onOpenChange, defaultDate }: NewTaskDialogProps) 
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="font-display">
-            New Task — {format(defaultDate, "MMM d, yyyy")}
+            New Task — {format(resolvedDeadline, "MMM d, yyyy")}
           </DialogTitle>
         </DialogHeader>
 
@@ -166,20 +177,31 @@ const NewTaskDialog = ({ open, onOpenChange, defaultDate }: NewTaskDialogProps) 
             />
           </div>
 
-          <div className="space-y-2">
-            <Label>Client</Label>
-            <Select value={clientId} onValueChange={setClientId}>
-              <SelectTrigger>
-                <SelectValue placeholder="Select client" />
-              </SelectTrigger>
-              <SelectContent>
-                {clients.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {c.client_name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label>Client</Label>
+              <Select value={clientId} onValueChange={setClientId}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select client" />
+                </SelectTrigger>
+                <SelectContent>
+                  {clients.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.client_name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="task-deadline">Deadline</Label>
+              <Input
+                id="task-deadline"
+                type="date"
+                value={deadlineDate}
+                onChange={(e) => setDeadlineDate(e.target.value)}
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-4">

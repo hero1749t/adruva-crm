@@ -7,7 +7,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useToast } from "@/hooks/use-toast";
 import { logActivity } from "@/hooks/useActivityLog";
-import { runPaymentAutomationSweep } from "@/lib/payment-automation";
+import { runPaymentAutomationSweep, syncClientAfterInvoiceUpdate } from "@/lib/payment-automation";
 import { calculateNextInvoicePaymentDate } from "@/lib/invoice-schedule";
 import { InvoicePreviewDialog } from "@/components/invoices/InvoicePreviewDialog";
 import type { InvoiceRecordInput } from "@/lib/invoice-template";
@@ -108,9 +108,10 @@ const InvoicesPage = () => {
   const { profile } = useAuth();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const { can } = usePermissions();
-  const isOwnerOrAdmin = can("invoices", "create");
-  const isOwner = profile?.role === "owner";
+  const { can, isOwner: permOwner } = usePermissions();
+  const canCreateInvoices = permOwner || can("invoices", "create");
+  const canEditInvoices = permOwner || can("invoices", "update") || canCreateInvoices;
+  const canDeleteInvoices = permOwner || can("invoices", "delete");
 
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
@@ -232,9 +233,10 @@ const InvoicesPage = () => {
   });
 
   const updateInvoice = useMutation({
-    mutationFn: async ({ id, updates }: { id: string; updates: Record<string, unknown> }) => {
+    mutationFn: async ({ id, clientId, updates }: { id: string; clientId?: string | null; updates: Record<string, unknown> }) => {
       const { error } = await supabase.from("invoices").update(updates).eq("id", id);
       if (error) throw error;
+      await syncClientAfterInvoiceUpdate(clientId);
     },
     onMutate: ({ id }) => {
       setBusyInvoiceId(id);
@@ -243,6 +245,9 @@ const InvoicesPage = () => {
       queryClient.invalidateQueries({ queryKey: ["invoices"] });
       queryClient.invalidateQueries({ queryKey: ["clients"] });
       queryClient.invalidateQueries({ queryKey: ["clients-dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      queryClient.invalidateQueries({ queryKey: ["client-tasks"] });
+      queryClient.invalidateQueries({ queryKey: ["client-invoices"] });
       toast({ title: "Invoice updated" });
     },
     onError: (err: Error) => {
@@ -254,15 +259,20 @@ const InvoicesPage = () => {
   });
 
   const deleteInvoice = useMutation({
-    mutationFn: async (id: string) => {
+    mutationFn: async ({ id, clientId }: { id: string; clientId?: string | null }) => {
       const { error } = await supabase.from("invoices").delete().eq("id", id);
       if (error) throw error;
+      await syncClientAfterInvoiceUpdate(clientId);
     },
-    onMutate: (id) => {
+    onMutate: ({ id }) => {
       setDeletingInvoiceId(id);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["invoices"] });
+      queryClient.invalidateQueries({ queryKey: ["clients"] });
+      queryClient.invalidateQueries({ queryKey: ["clients-dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      queryClient.invalidateQueries({ queryKey: ["client-invoices"] });
       toast({ title: "Invoice deleted" });
     },
     onError: (err: Error) => {
@@ -358,7 +368,7 @@ const InvoicesPage = () => {
           <h1 className="font-display text-2xl font-bold tracking-tight text-foreground">Invoices</h1>
           <p className="text-sm text-muted-foreground">Manage billing, installments, due dates and payment follow-up</p>
         </div>
-        {isOwnerOrAdmin && (
+        {canCreateInvoices && (
           <Dialog open={createOpen} onOpenChange={setCreateOpen}>
             <DialogTrigger asChild>
               <Button className="gap-2">
@@ -630,7 +640,7 @@ const InvoicesPage = () => {
                       </td>
                       <td className="px-4 py-3 font-mono font-medium text-foreground">₹{Number(invoice.total_amount || 0).toLocaleString("en-IN")}</td>
                       <td className="px-4 py-3">
-                        {(invoice.installment_type || "monthly") === "twice_a_month" && isOwnerOrAdmin ? (
+                        {canEditInvoices ? (
                           <Select
                             value={paymentStatus}
                             disabled={rowBusy}
@@ -638,6 +648,7 @@ const InvoicesPage = () => {
                               const paidOn = new Date().toISOString().slice(0, 10);
                               updateInvoice.mutate({
                                 id: invoice.id,
+                                clientId: invoice.client_id,
                                 updates: {
                                   payment_status: value,
                                   status: value === "paid" ? "paid" : value === "overdue" ? "overdue" : invoice.status === "draft" ? "draft" : "sent",
@@ -667,7 +678,7 @@ const InvoicesPage = () => {
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        {(invoice.installment_type || "monthly") === "twice_a_month" && isOwnerOrAdmin ? (
+                        {canEditInvoices ? (
                           <Input
                             type="date"
                             className="h-8 w-[145px]"
@@ -681,6 +692,7 @@ const InvoicesPage = () => {
                                   invoice.next_payment_date === invoice.due_date?.slice(0, 10);
                                 updateInvoice.mutate({
                                   id: invoice.id,
+                                  clientId: invoice.client_id,
                                   updates: {
                                     due_date: e.target.value,
                                     next_payment_date: shouldSyncNextDue
@@ -696,7 +708,7 @@ const InvoicesPage = () => {
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        {isOwnerOrAdmin ? (
+                        {canEditInvoices ? (
                           <Input
                             type="date"
                             className="h-8 w-[145px]"
@@ -704,7 +716,7 @@ const InvoicesPage = () => {
                             defaultValue={invoice.next_payment_date || invoice.due_date?.slice(0, 10) || ""}
                             onBlur={(e) => {
                               if (e.target.value !== (invoice.next_payment_date || invoice.due_date?.slice(0, 10) || "")) {
-                                updateInvoice.mutate({ id: invoice.id, updates: { next_payment_date: e.target.value || null } });
+                                updateInvoice.mutate({ id: invoice.id, clientId: invoice.client_id, updates: { next_payment_date: e.target.value || null } });
                               }
                             }}
                           />
@@ -717,12 +729,13 @@ const InvoicesPage = () => {
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        {isOwnerOrAdmin ? (
+                        {canEditInvoices ? (
                           <Select
                             value={invoice.installment_type || "monthly"}
                             disabled={rowBusy}
                             onValueChange={(value) => updateInvoice.mutate({
                               id: invoice.id,
+                              clientId: invoice.client_id,
                               updates: {
                                 installment_type: value,
                                 next_payment_date: calculateNextInvoicePaymentDate({
@@ -746,7 +759,7 @@ const InvoicesPage = () => {
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        {isOwnerOrAdmin ? (
+                        {canEditInvoices ? (
                           <Input
                             type="date"
                             className="h-8 w-[145px]"
@@ -756,6 +769,7 @@ const InvoicesPage = () => {
                               if (e.target.value !== (invoice.last_payment_date || "")) {
                                 updateInvoice.mutate({
                                   id: invoice.id,
+                                  clientId: invoice.client_id,
                                   updates: {
                                     last_payment_date: e.target.value || null,
                                     next_payment_date: e.target.value
@@ -790,7 +804,7 @@ const InvoicesPage = () => {
                             <Printer className="h-3.5 w-3.5" />
                             Print
                           </Button>
-                          {isOwnerOrAdmin && (
+                          {canEditInvoices && (
                             <Button
                               variant="secondary"
                               size="sm"
@@ -812,7 +826,7 @@ const InvoicesPage = () => {
                               Send
                             </Button>
                           )}
-                          {isOwner && (
+                          {canDeleteInvoices && (
                             <Button
                               variant="ghost"
                               size="icon"
@@ -823,7 +837,7 @@ const InvoicesPage = () => {
                                   return;
                                 }
                                 logActivity({ entity: "invoice", entityId: invoice.id, action: "deleted", metadata: { invoice: invoice.invoice_number } });
-                                deleteInvoice.mutate(invoice.id);
+                                deleteInvoice.mutate({ id: invoice.id, clientId: invoice.client_id });
                               }}
                             >
                               {deletingInvoiceId === invoice.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
@@ -847,7 +861,7 @@ const InvoicesPage = () => {
         }}
         invoice={previewTarget?.invoice || null}
         templateNames={previewTarget?.templateNames || []}
-        canSend={isOwnerOrAdmin}
+        canSend={canEditInvoices}
         initialFocusSend={previewTarget?.focusSend || false}
         onSent={() => {
           queryClient.invalidateQueries({ queryKey: ["invoices"] });

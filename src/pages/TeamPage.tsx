@@ -213,7 +213,7 @@ function DeleteMemberDialog({
   const [showCounts, setShowCounts] = useState<{ leads: number; clients: number; tasks: number } | null>(null);
   const [loadingCounts, setLoadingCounts] = useState(false);
 
-  const activeMembers = team.filter(m => m.id !== member.id && m.status === "active" && m.role !== "owner");
+  const activeMembers = team.filter(m => m.id !== member.id && m.status === "active");
 
   const loadCounts = async () => {
     setLoadingCounts(true);
@@ -337,6 +337,7 @@ const TeamPage = () => {
   const canInvite = can("team", "invite");
   const canManage = can("team", "manage");
   const canViewRoles = can("roles", "view");
+  const canEditRoles = profile?.role === "owner" || can("roles", "update");
 
   if (profile && !canInvite && !canManage && !canViewRoles && profile.role !== "owner") {
     return <Navigate to="/dashboard" replace />;
@@ -524,11 +525,12 @@ const TeamPage = () => {
         </TabsList>
 
         <TabsContent value="members" className="space-y-4 mt-4">
-          <div className="flex justify-end">
-            <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-              <DialogTrigger asChild>
-                <Button size="sm" className="gap-2"><Plus className="h-4 w-4" /> Create User</Button>
-              </DialogTrigger>
+          {(canInvite || profile?.role === "owner") && (
+            <div className="flex justify-end">
+              <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+                <DialogTrigger asChild>
+                  <Button size="sm" className="gap-2"><Plus className="h-4 w-4" /> Create User</Button>
+                </DialogTrigger>
               <DialogContent className="border-border bg-card sm:max-w-md">
                 <DialogHeader>
                   <DialogTitle className="font-display text-xl font-bold text-foreground">Create Team Member</DialogTitle>
@@ -581,7 +583,8 @@ const TeamPage = () => {
                 </div>
               </DialogContent>
             </Dialog>
-          </div>
+            </div>
+          )}
 
           <div className="overflow-x-auto rounded-xl border border-border">
             <table className="w-full text-sm">
@@ -638,7 +641,7 @@ const TeamPage = () => {
                         <td className="px-4 py-3">
                           {isOwner ? (
                             <span className="text-xs text-muted-foreground">—</span>
-                          ) : !isSelf && profile?.role === "owner" ? (
+                          ) : !isSelf && (canManage || profile?.role === "owner") ? (
                             <Select
                               value={member.custom_role_id || "none"}
                               onValueChange={(v) => updateCustomRole.mutate({ userId: member.id, customRoleId: v === "none" ? null : v })}
@@ -658,7 +661,7 @@ const TeamPage = () => {
                         <td className="px-4 py-3">
                           {isOwner || member.role === "admin" ? (
                             <span className="text-xs text-muted-foreground">All data</span>
-                          ) : profile?.role === "owner" ? (
+                          ) : canManage || profile?.role === "owner" ? (
                             <Select
                               value={member.can_view_unassigned ? "own_or_unassigned" : "own_only"}
                               onValueChange={(value) =>
@@ -686,7 +689,7 @@ const TeamPage = () => {
                           </span>
                         </td>
                         <td className="px-4 py-3 text-right">
-                          {!isOwner && !isSelf && (
+                          {(canManage || profile?.role === "owner") && !isOwner && !isSelf && (
                             <DropdownMenu>
                               <DropdownMenuTrigger asChild>
                                 <Button variant="ghost" size="icon" className="h-8 w-8"><MoreHorizontal className="h-4 w-4" /></Button>
@@ -718,9 +721,9 @@ const TeamPage = () => {
           </div>
         </TabsContent>
 
-        {profile?.role === "owner" && (
+        {(profile?.role === "owner" || canViewRoles) && (
           <TabsContent value="roles" className="mt-4">
-            <RolesSection customRoles={customRoles} />
+            <RolesSection customRoles={customRoles} canEditRoles={canEditRoles} />
           </TabsContent>
         )}
       </Tabs>
@@ -730,7 +733,7 @@ const TeamPage = () => {
 
 /* ─── Roles & Permissions Section (Notion-style) ─── */
 
-function RolesSection({ customRoles }: { customRoles: CustomRole[] }) {
+function RolesSection({ customRoles, canEditRoles }: { customRoles: CustomRole[]; canEditRoles: boolean }) {
   const { profile } = useAuth();
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -758,6 +761,8 @@ function RolesSection({ customRoles }: { customRoles: CustomRole[] }) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["custom-roles"] });
+      queryClient.invalidateQueries({ queryKey: ["profiles-role-count"] });
+      queryClient.invalidateQueries({ queryKey: ["team"] });
       toast({ title: "Role created" });
       setCreateOpen(false);
       resetForm();
@@ -772,6 +777,8 @@ function RolesSection({ customRoles }: { customRoles: CustomRole[] }) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["custom-roles"] });
+      queryClient.invalidateQueries({ queryKey: ["profiles-role-count"] });
+      queryClient.invalidateQueries({ queryKey: ["team"] });
       toast({ title: "Role updated" });
       setEditingRole(null);
       resetForm();
@@ -786,6 +793,8 @@ function RolesSection({ customRoles }: { customRoles: CustomRole[] }) {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["custom-roles"] });
+      queryClient.invalidateQueries({ queryKey: ["profiles-role-count"] });
+      queryClient.invalidateQueries({ queryKey: ["team"] });
       toast({ title: "Role deleted" });
     },
     onError: (err: Error) => toast({ title: "Failed", description: err.message, variant: "destructive" }),
@@ -894,17 +903,19 @@ function RolesSection({ customRoles }: { customRoles: CustomRole[] }) {
           </h2>
           <p className="text-sm text-muted-foreground">Create custom roles with Notion-style access levels: None → View → Edit → Full</p>
         </div>
-        <Dialog open={createOpen} onOpenChange={(open) => { setCreateOpen(open); if (!open) resetForm(); }}>
-          <DialogTrigger asChild>
-            <Button size="sm" className="gap-2"><Plus className="h-4 w-4" /> New Role</Button>
-          </DialogTrigger>
-          <DialogContent className="border-border bg-card sm:max-w-2xl max-h-[85vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle className="font-display text-xl font-bold text-foreground">Create Custom Role</DialogTitle>
-            </DialogHeader>
-            {roleFormContent(() => createRole.mutate(), createRole.isPending, "Create Role")}
-          </DialogContent>
-        </Dialog>
+        {canEditRoles && (
+          <Dialog open={createOpen} onOpenChange={(open) => { setCreateOpen(open); if (!open) resetForm(); }}>
+            <DialogTrigger asChild>
+              <Button size="sm" className="gap-2"><Plus className="h-4 w-4" /> New Role</Button>
+            </DialogTrigger>
+            <DialogContent className="border-border bg-card sm:max-w-2xl max-h-[85vh] overflow-y-auto">
+              <DialogHeader>
+                <DialogTitle className="font-display text-xl font-bold text-foreground">Create Custom Role</DialogTitle>
+              </DialogHeader>
+              {roleFormContent(() => createRole.mutate(), createRole.isPending, "Create Role")}
+            </DialogContent>
+          </Dialog>
+        )}
       </div>
 
       {/* Access Level Legend */}
@@ -952,25 +963,27 @@ function RolesSection({ customRoles }: { customRoles: CustomRole[] }) {
                     <p className="text-xs text-muted-foreground line-clamp-1">{role.description || "No description"}</p>
                   </div>
                 </div>
-                <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => startEdit(role)}><Pencil className="h-3 w-3" /></Button></TooltipTrigger><TooltipContent>Edit</TooltipContent></Tooltip>
-                  <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => duplicateRole(role)}><Copy className="h-3 w-3" /></Button></TooltipTrigger><TooltipContent>Duplicate</TooltipContent></Tooltip>
-                  {!role.is_system && (
-                    <AlertDialog>
-                      <AlertDialogTrigger asChild><Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:text-destructive"><Trash2 className="h-3 w-3" /></Button></AlertDialogTrigger>
-                      <AlertDialogContent>
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>Delete "{role.name}"?</AlertDialogTitle>
-                          <AlertDialogDescription>{memberCount > 0 ? `${memberCount} member(s) will lose custom permissions.` : "This cannot be undone."}</AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                          <AlertDialogCancel>Cancel</AlertDialogCancel>
-                          <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => deleteRole.mutate(role.id)}>Delete</AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
-                  )}
-                </div>
+                {canEditRoles && (
+                  <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                    <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => startEdit(role)}><Pencil className="h-3 w-3" /></Button></TooltipTrigger><TooltipContent>Edit</TooltipContent></Tooltip>
+                    <Tooltip><TooltipTrigger asChild><Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => duplicateRole(role)}><Copy className="h-3 w-3" /></Button></TooltipTrigger><TooltipContent>Duplicate</TooltipContent></Tooltip>
+                    {!role.is_system && (
+                      <AlertDialog>
+                        <AlertDialogTrigger asChild><Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:text-destructive"><Trash2 className="h-3 w-3" /></Button></AlertDialogTrigger>
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>Delete "{role.name}"?</AlertDialogTitle>
+                            <AlertDialogDescription>{memberCount > 0 ? `${memberCount} member(s) will lose custom permissions.` : "This cannot be undone."}</AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>Cancel</AlertDialogCancel>
+                            <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => deleteRole.mutate(role.id)}>Delete</AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                    )}
+                  </div>
+                )}
               </div>
               <div className="mt-3 flex items-center gap-1 text-xs text-muted-foreground">
                 <Users className="h-3 w-3" />

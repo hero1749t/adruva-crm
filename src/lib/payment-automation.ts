@@ -21,9 +21,10 @@ export async function runPaymentAutomationSweep() {
 
     const { data: dueInvoices, error: dueError } = await supabase
       .from("invoices")
-      .select("id, client_id, invoice_number, next_payment_date, payment_status, clients!invoices_client_id_fkey(client_name, company_name, assigned_manager)")
+      .select("id, client_id, invoice_number, next_payment_date, payment_status, status, clients!invoices_client_id_fkey(client_name, company_name, assigned_manager)")
       .not("next_payment_date", "is", null)
       .lte("next_payment_date", todayStr)
+      .in("status", ["sent", "overdue"])
       .neq("payment_status", "paid");
 
     if (dueError) {
@@ -95,4 +96,46 @@ export async function runPaymentAutomationSweep() {
   } finally {
     sweepPromise = null;
   }
+}
+
+export async function syncClientAfterInvoiceUpdate(clientId: string | null | undefined) {
+  if (!clientId) return;
+
+  const { data: clientInvoices, error } = await supabase
+    .from("invoices")
+    .select("id, status, payment_status")
+    .eq("client_id", clientId)
+    .in("status", ["sent", "overdue", "paid"]);
+
+  if (error || !clientInvoices) return;
+
+  const hasOverdue = clientInvoices.some(
+    (inv) => inv.payment_status === "overdue" || inv.status === "overdue"
+  );
+  const hasDue = clientInvoices.some((inv) => inv.payment_status === "due");
+
+  if (hasOverdue) {
+    await supabase.from("clients").update({ billing_status: "overdue" as any }).eq("id", clientId);
+    return;
+  }
+
+  const nextBillingStatus = hasDue ? "due" : "paid";
+  await supabase
+    .from("clients")
+    .update({ billing_status: nextBillingStatus as any })
+    .eq("id", clientId);
+
+  // Restore client and tasks paused strictly due to overdue payment
+  await supabase
+    .from("clients")
+    .update({ status: "active" as any })
+    .eq("id", clientId)
+    .eq("status", "paused");
+
+  await supabase
+    .from("tasks")
+    .update({ status: "pending" as any, paused_reason: null })
+    .eq("client_id", clientId)
+    .eq("status", "paused")
+    .eq("paused_reason", "payment_overdue");
 }

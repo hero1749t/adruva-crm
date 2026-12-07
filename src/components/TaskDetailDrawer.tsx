@@ -30,6 +30,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { logActivity } from "@/hooks/useActivityLog";
+import { sendStatusEmail } from "@/lib/send-status-email";
 
 const priorityConfig: Record<string, { label: string; color: string }> = {
   urgent: { label: "Urgent", color: "bg-destructive/20 text-destructive" },
@@ -43,6 +44,7 @@ const statusConfig: Record<string, { label: string; color: string }> = {
   in_progress: { label: "In Progress", color: "bg-primary/20 text-primary" },
   completed: { label: "Completed", color: "bg-success/20 text-success" },
   overdue: { label: "Overdue", color: "bg-destructive/20 text-destructive" },
+  paused: { label: "Paused", color: "bg-warning/20 text-warning" },
 };
 
 interface TaskDetailDrawerProps {
@@ -139,6 +141,15 @@ export default function TaskDetailDrawer({ task, open, onOpenChange }: TaskDetai
       const { error } = await supabase.from("tasks").update(updates).eq("id", task.id);
       if (error) throw error;
       logActivity({ entity: "task", entityId: task.id, action: "updated", metadata: { title: editTitle } });
+      if (editStatus !== task.status) {
+        sendStatusEmail({
+          entity: "task",
+          entityName: editTitle || task.task_title,
+          oldStatus: task.status || "pending",
+          newStatus: editStatus,
+          assignedTo: updates.assigned_to || undefined,
+        });
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["tasks"] });

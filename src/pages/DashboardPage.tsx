@@ -101,6 +101,17 @@ const DashboardPage = () => {
     },
   });
 
+  const { data: invoices = [] } = useQuery({
+    queryKey: ["invoices-dashboard"],
+    enabled: profile?.role === "owner",
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("invoices")
+        .select("id, status, payment_status, total_amount, paid_date, last_payment_date, created_at, client_id");
+      return data || [];
+    },
+  });
+
   const { data: teamMembers = [] } = useQuery({
     queryKey: ["dashboard-team-members"],
     queryFn: async () => {
@@ -319,11 +330,27 @@ const DashboardPage = () => {
   const totalTasks = myTasks.length;
   const completionRate = totalTasks > 0 ? ((totalCompleted / totalTasks) * 100).toFixed(0) : "0";
 
-  const revenueData = [
-    { month: "Oct", revenue: 72000 }, { month: "Nov", revenue: 84000 },
-    { month: "Dec", revenue: 78000 }, { month: "Jan", revenue: 95000 },
-    { month: "Feb", revenue: 102000 }, { month: "Mar", revenue: revenueThisMonth },
-  ];
+  const myClientIds = useMemo(() => new Set(myClients.map((c) => c.id)), [myClients]);
+  const revenueData = useMemo(() => {
+    const months: { key: string; month: string; revenue: number }[] = [];
+    for (let offset = 5; offset >= 0; offset--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const label = d.toLocaleDateString("en-IN", { month: "short" });
+      months.push({ key, month: label, revenue: 0 });
+    }
+    const byKey = new Map(months.map((m) => [m.key, m]));
+    for (const inv of invoices) {
+      if (inv.status !== "paid" && inv.payment_status !== "paid") continue;
+      if (!myClientIds.has(inv.client_id)) continue;
+      const dateStr = (inv.paid_date || inv.last_payment_date || inv.created_at || "").slice(0, 7);
+      const bucket = byKey.get(dateStr);
+      if (bucket) {
+        bucket.revenue += Number(inv.total_amount) || 0;
+      }
+    }
+    return months.map(({ month, revenue }) => ({ month, revenue }));
+  }, [invoices, myClientIds]);
 
   // Click handlers for chart drill-downs
   const handleFunnelBarClick = (data: any) => {

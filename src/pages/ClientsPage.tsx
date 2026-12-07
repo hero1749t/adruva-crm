@@ -13,7 +13,7 @@ import { logActivity } from "@/hooks/useActivityLog";
 import { useDebounce } from "@/hooks/use-debounce";
 import { useClientHealthScores } from "@/hooks/useClientHealthScore";
 import HealthScoreBadge from "@/components/HealthScoreBadge";
-import { useCustomFieldDefs, useCustomFieldValues } from "@/hooks/useCustomFields";
+import { fetchCustomFieldValuesRawMap, formatCustomFieldValue, useCustomFieldDefs, useCustomFieldValues } from "@/hooks/useCustomFields";
 import { getAssignmentVisibilityMode } from "@/lib/assignment-visibility";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useToast } from "@/hooks/use-toast";
@@ -38,7 +38,8 @@ const ClientsPage = () => {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { can, isOwner, isAdmin } = usePermissions();
-  const isOwnerOrAdmin = can("clients", "create") || can("clients", "update");
+  const canCreateClients = can("clients", "create") || isOwner || isAdmin;
+  const isOwnerOrAdmin = canCreateClients || can("clients", "update");
   const visibilityMode = getAssignmentVisibilityMode(profile);
 
   // Fetch team members for assigned filter
@@ -119,18 +120,72 @@ const ClientsPage = () => {
             {isOwner || isAdmin ? "Clients" : "My Clients"}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {totalCount} {isOwner || isAdmin ? "" : "assigned "}client{totalCount !== 1 ? "s" : ""}
+            {healthFilter === "all"
+              ? `${totalCount} ${isOwner || isAdmin ? "" : "assigned "}client${totalCount !== 1 ? "s" : ""}`
+              : `${filteredClients.length} matching on page (of ${totalCount} ${isOwner || isAdmin ? "" : "assigned "}clients)`}
           </p>
         </div>
         <div className="flex items-center gap-2">
           {isOwnerOrAdmin && (
-            <Button variant="outline" size="sm" className="gap-2" onClick={() => exportClientsCsv(clients, customFieldDefs, customFieldValues)}>
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-2"
+              onClick={async () => {
+                let exportQuery = supabase
+                  .from("clients")
+                  .select("*, profiles!clients_assigned_manager_fkey(name)")
+                  .order("created_at", { ascending: false })
+                  .limit(1000);
+                if (visibilityMode === "own_only" && profile?.id) {
+                  exportQuery = exportQuery.eq("assigned_manager", profile.id);
+                } else if (visibilityMode === "own_or_unassigned" && profile?.id) {
+                  exportQuery = exportQuery.or(`assigned_manager.eq.${profile.id},assigned_manager.is.null`);
+                }
+                if (debouncedSearch) {
+                  exportQuery = exportQuery.or(`client_name.ilike.%${debouncedSearch}%,company_name.ilike.%${debouncedSearch}%,email.ilike.%${debouncedSearch}%`);
+                }
+                if (visibilityMode === "all" && assignedFilter !== "all") {
+                  exportQuery = assignedFilter === "unassigned"
+                    ? exportQuery.is("assigned_manager", null)
+                    : exportQuery.eq("assigned_manager", assignedFilter);
+                }
+                const { data: allRows } = await exportQuery;
+                let rowsToExport = allRows || [];
+                if (healthFilter !== "all" && healthScores) {
+                  rowsToExport = rowsToExport.filter((c) => {
+                    const h = healthScores[c.id];
+                    if (!h) return false;
+                    if (healthFilter === "critical") return h.label === "Critical";
+                    if (healthFilter === "at_risk") return h.label === "At Risk";
+                    if (healthFilter === "healthy") return h.label === "Healthy";
+                    return true;
+                  });
+                }
+                const exportIds = rowsToExport.map((r) => r.id);
+                const rawExportCf = customFieldDefs.length > 0 && exportIds.length > 0
+                  ? await fetchCustomFieldValuesRawMap("client", exportIds)
+                  : {};
+                const formattedExportCf: Record<string, Record<string, string>> = Object.fromEntries(
+                  Object.entries(rawExportCf).map(([entityId, fields]) => [
+                    entityId,
+                    Object.fromEntries(
+                      Object.entries(fields).map(([defId, rawVal]) => [defId, formatCustomFieldValue(rawVal)])
+                    ),
+                  ])
+                );
+                exportClientsCsv(rowsToExport, customFieldDefs, formattedExportCf);
+                toast({ title: `Exported ${rowsToExport.length} client(s)` });
+              }}
+            >
               <Download className="h-4 w-4" /> Export
             </Button>
           )}
-          <Button size="sm" className="gap-2" onClick={() => setShowNewClient(true)}>
-            <Plus className="h-4 w-4" /> New Client
-          </Button>
+          {canCreateClients && (
+            <Button size="sm" className="gap-2" onClick={() => setShowNewClient(true)}>
+              <Plus className="h-4 w-4" /> New Client
+            </Button>
+          )}
         </div>
       </div>
 

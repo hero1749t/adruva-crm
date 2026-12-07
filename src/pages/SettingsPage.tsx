@@ -1074,8 +1074,8 @@ const SettingsPage = () => {
         <div className="rounded-lg border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
           <p className="font-medium text-foreground">How templates work</p>
           <ul className="mt-2 list-inside list-disc space-y-1">
-            <li>When a lead status changes to <strong>"Lead Won"</strong>, the lead is automatically converted to a client</li>
-            <li>All active templates are created as tasks for that new client</li>
+            <li>When a lead is marked <strong>"Lead Won"</strong> (5/5 Gates &amp; 12/21 Scorecard), moved to <strong>Meeting</strong>, and converted via the <strong>8-Point Handoff</strong>, client tasks can be generated from active templates</li>
+            <li>All active templates are created as tasks for that client when applied</li>
             <li>The <strong>deadline offset</strong> sets how many days from conversion the task is due</li>
             <li>Tasks inherit the template's <strong>priority</strong> and are assigned to the lead's manager</li>
           </ul>

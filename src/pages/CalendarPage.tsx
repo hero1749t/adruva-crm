@@ -190,15 +190,10 @@ const CalendarPage = () => {
   // Handle day click from month/week to switch to day view
   const handleDayClick = useCallback(
     (day: Date) => {
-      if (viewMode === "month" || viewMode === "week") {
-        // Double-click detection: if same day clicked, switch to day view
-        // Single click: open new task dialog
-        setNewTaskDate(day);
-      } else {
-        setNewTaskDate(day);
-      }
+      if (!canCreate) return;
+      setNewTaskDate(day);
     },
-    [viewMode]
+    [canCreate]
   );
 
   const openDayView = useCallback((day: Date) => {
@@ -323,7 +318,7 @@ const CalendarPage = () => {
             tasks={tasks}
             canCreate={canCreate}
             canDrag={canCreate}
-            onHourClick={setNewTaskDate}
+            onHourClick={(d) => { if (canCreate) setNewTaskDate(d); }}
           />
         )}
 
