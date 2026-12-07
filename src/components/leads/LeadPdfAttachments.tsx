@@ -60,12 +60,15 @@ export function LeadPdfAttachments({
   });
 
   const uploadMutation = useMutation({
-    mutationFn: async (files: FileList) => {
+    mutationFn: async (files: File[]) => {
+      if (files.length === 0) {
+        throw new Error("No PDF file selected");
+      }
       const { data: sessionData } = await supabase.auth.getSession();
       const accessToken = sessionData.session?.access_token;
       const uploaded: string[] = [];
 
-      for (const file of Array.from(files)) {
+      for (const file of files) {
         if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
           throw new Error(`"${file.name}" is not a PDF file`);
         }
@@ -235,8 +238,9 @@ export function LeadPdfAttachments({
               className="hidden"
               onChange={(e) => {
                 if (e.target.files && e.target.files.length > 0) {
-                  uploadMutation.mutate(e.target.files);
+                  const selectedFiles = Array.from(e.target.files);
                   e.target.value = "";
+                  uploadMutation.mutate(selectedFiles);
                 }
               }}
             />
