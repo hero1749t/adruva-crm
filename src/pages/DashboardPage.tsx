@@ -27,6 +27,7 @@ import { DateRangeToggle, type DateRange } from "@/components/dashboard/DateRang
 import { LiveActivityFeed } from "@/components/dashboard/LiveActivityFeed";
 import { TeamLeaderboard } from "@/components/dashboard/TeamLeaderboard";
 import { MyWorkCard } from "@/components/dashboard/MyWorkCard";
+import { getAssignmentVisibilityMode } from "@/lib/assignment-visibility";
 import { BRAND } from "@/lib/brand";
 
 const CHART_COLORS = [
@@ -73,6 +74,7 @@ const DashboardPage = () => {
 
   // Check if user is admin/owner (can see all data)
   const isManager = profile?.role === "owner" || profile?.role === "admin";
+  const visibilityMode = getAssignmentVisibilityMode(profile);
   const userId = profile?.id;
 
   const { data: leads = [] } = useQuery({
@@ -155,7 +157,12 @@ const DashboardPage = () => {
           : "Dashboard";
 
   const matchesScope = (assignedId: string | null | undefined, role?: string | null) => {
-    if (!isManager) return assignedId === userId;
+    if (!isManager) {
+      if (visibilityMode === "own_or_unassigned") {
+        return !assignedId || assignedId === userId;
+      }
+      return assignedId === userId;
+    }
     if (dashboardScope === "all") return true;
     if (selectedRoleScope) return role === selectedRoleScope;
     if (selectedMember) return assignedId === selectedMember.id;
@@ -251,23 +258,27 @@ const DashboardPage = () => {
     status: key,
   }));
 
-  const funnelStages = ["new_lead", "in_progress", "lead_won"];
-  const funnelStageLabels = ["New Lead", "In Progress", "Won"];
-  const conversionFunnelData = funnelStages.map((stage, i) => {
-    const reachedCount = myLeads.filter((l) => {
-      const idx = funnelStages.indexOf(l.status as string);
-      return idx >= i || (l.status === "lead_lost" && funnelStages.indexOf("lead_lost") >= i);
-    }).length;
-    const count = i === funnelStages.length - 1
-      ? myLeads.filter((l) => l.status === "lead_won").length
-      : reachedCount;
-    return {
-      name: funnelStageLabels[i],
-      value: Math.max(count, 0),
-      fill: FUNNEL_COLORS[i],
-      rate: totalLeads > 0 ? ((count / totalLeads) * 100).toFixed(0) + "%" : "0%",
-    };
-  });
+  const activePipelineLeads = myLeads.filter((l) => l.status !== "rejected");
+  const conversionFunnelData = [
+    {
+      name: "New Lead",
+      value: activePipelineLeads.length,
+      fill: FUNNEL_COLORS[0],
+      rate: totalLeads > 0 ? ((activePipelineLeads.length / totalLeads) * 100).toFixed(0) + "%" : "0%",
+    },
+    {
+      name: "In Progress",
+      value: activePipelineLeads.filter((l) => l.status === "in_progress" || l.status === "lead_won" || l.status === "lead_lost").length,
+      fill: FUNNEL_COLORS[1],
+      rate: totalLeads > 0 ? ((activePipelineLeads.filter((l) => l.status === "in_progress" || l.status === "lead_won" || l.status === "lead_lost").length / totalLeads) * 100).toFixed(0) + "%" : "0%",
+    },
+    {
+      name: "Won",
+      value: leadsWon,
+      fill: FUNNEL_COLORS[2],
+      rate: totalLeads > 0 ? ((leadsWon / totalLeads) * 100).toFixed(0) + "%" : "0%",
+    },
+  ];
 
   const clientDonut = [
     { name: "New", value: myClients.filter((c) => c.status === "new").length, status: "new" },
@@ -316,7 +327,11 @@ const DashboardPage = () => {
 
   // Click handlers for chart drill-downs
   const handleFunnelBarClick = (data: any) => {
-    if (data?.status) navigate(`/leads?status=${data.status}`);
+    if (data?.status === "rejected") {
+      navigate("/rejected-leads");
+    } else if (data?.status) {
+      navigate(`/leads?status=${data.status}`);
+    }
   };
   const handleDonutClick = (data: any) => {
     if (data?.status) navigate(`/clients?status=${data.status}`);

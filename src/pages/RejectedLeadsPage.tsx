@@ -94,6 +94,8 @@ const RejectedLeadsPage = () => {
     },
     onSuccess: (count) => {
       queryClient.invalidateQueries({ queryKey: ["rejected-leads"] });
+      queryClient.invalidateQueries({ queryKey: ["leads-dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["reports-leads"] });
       setSelected(new Set());
       toast({ title: `${count} rejected lead(s) cleared after marketing export` });
     },

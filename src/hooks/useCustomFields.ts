@@ -45,33 +45,40 @@ export function useCustomFieldDefs(entityType: "lead" | "client") {
   });
 }
 
+export async function fetchCustomFieldValuesRawMap(
+  entityType: "lead" | "client",
+  entityIds: string[]
+): Promise<Record<string, Record<string, unknown>>> {
+  if (entityIds.length === 0) return {};
+  const map: Record<string, Record<string, unknown>> = {};
+  const CHUNK_SIZE = 100;
+  for (let i = 0; i < entityIds.length; i += CHUNK_SIZE) {
+    const chunk = entityIds.slice(i, i + CHUNK_SIZE);
+    const { data, error } = await supabase
+      .from("custom_field_values")
+      .select("entity_id, field_definition_id, value")
+      .eq("entity_type", entityType)
+      .in("entity_id", chunk);
+    if (error) {
+      if (isMissingRelationError(error, "custom_field_values")) {
+        return {};
+      }
+      throw error;
+    }
+    for (const row of data || []) {
+      if (!map[row.entity_id]) map[row.entity_id] = {};
+      map[row.entity_id][row.field_definition_id] = row.value;
+    }
+  }
+  return map;
+}
+
 export function useCustomFieldValuesRaw(entityType: "lead" | "client", entityIds: string[]) {
   return useQuery({
     queryKey: ["custom-field-values-bulk-raw", entityType, entityIds],
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
-    queryFn: async () => {
-      if (entityIds.length === 0) return {};
-      const { data, error } = await supabase
-        .from("custom_field_values")
-        .select("entity_id, field_definition_id, value")
-        .eq("entity_type", entityType)
-        .in("entity_id", entityIds);
-      if (error) {
-        if (isMissingRelationError(error, "custom_field_values")) {
-          return {};
-        }
-        throw error;
-      }
-
-      // Map: entityId -> { defId -> value }
-      const map: Record<string, Record<string, unknown>> = {};
-      for (const row of data || []) {
-        if (!map[row.entity_id]) map[row.entity_id] = {};
-        map[row.entity_id][row.field_definition_id] = row.value;
-      }
-      return map;
-    },
+    queryFn: () => fetchCustomFieldValuesRawMap(entityType, entityIds),
     enabled: entityIds.length > 0,
   });
 }

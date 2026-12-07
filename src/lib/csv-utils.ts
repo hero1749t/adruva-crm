@@ -112,12 +112,9 @@ const HEADER_ALIASES: Record<string, string> = {
   opportunity_id: "opportunity_id",
 };
 
-const STATUS_MAP: Record<string, string> = {
+const IMPORT_STATUS_MAP: Record<string, string> = {
   "new_lead": "new_lead", "new lead": "new_lead", "approved_active": "new_lead", "pending_review": "new_lead", "gate_4_passed_ready_mql": "new_lead",
   "in_progress": "in_progress", "in progress": "in_progress", "nurture_c": "in_progress",
-  "lead_won": "lead_won", "lead won": "lead_won", "won": "lead_won",
-  "rejected": "rejected", "rejected leads": "rejected", "rejected_leads": "rejected", "disqualified": "rejected",
-  "lead_lost": "lead_lost", "lead lost": "lead_lost", "lost": "lead_lost",
 };
 
 function normalizeHeaderKey(header: string): string {
@@ -567,7 +564,7 @@ export async function importLeadsCsv(
       email: normalizedEmail,
       phone: normalizedPhone,
       company_name: row.company_name?.trim() || null,
-      status: mapEnum(row.status, STATUS_MAP) || "new_lead",
+      status: mapEnum(row.status, IMPORT_STATUS_MAP) || "new_lead",
       priority_tier,
       website_url: normalizeWebsiteUrl(row.website_url),
       source_url: normalizeWebsiteUrl(row.source_url),
@@ -673,10 +670,28 @@ export async function importLeadsCsv(
           is_deleted: false,
           moved_to_meeting: false,
           moved_to_meeting_at: null,
+          meeting_at: null,
+          meeting_notes: null,
           rejection_reasons: null,
           rejection_notes: null,
           rejected_at: null,
           rejected_by: null,
+          sales_reviewed: false,
+          sales_reviewed_at: null,
+          sql_gate_pain: null,
+          sql_gate_fit: null,
+          sql_gate_authority: null,
+          sql_gate_timeline: null,
+          sql_gate_budget: null,
+          scorecard_pain: null,
+          scorecard_fit: null,
+          scorecard_buyer: null,
+          scorecard_timeline: null,
+          scorecard_budget: null,
+          scorecard_competitive: null,
+          scorecard_total: null,
+          scorecard_needs_owner_approval: false,
+          converted_client_id: null,
         },
         cfValues,
       });

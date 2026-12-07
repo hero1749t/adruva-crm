@@ -99,6 +99,55 @@ export const PRIMARY_OFFER_OPTIONS = [
   { value: "RR-01", label: "RR-01 — Review & Reputation Engine" },
 ] as const;
 
+export function getLeadGateCount(lead: {
+  sql_gate_pain?: boolean | null;
+  sql_gate_fit?: boolean | null;
+  sql_gate_authority?: boolean | null;
+  sql_gate_timeline?: boolean | null;
+  sql_gate_budget?: boolean | null;
+}): number {
+  return [
+    lead.sql_gate_pain,
+    lead.sql_gate_fit,
+    lead.sql_gate_authority,
+    lead.sql_gate_timeline,
+    lead.sql_gate_budget,
+  ].filter(Boolean).length;
+}
+
+export function hasPassedWonQualification(lead: {
+  sql_gate_pain?: boolean | null;
+  sql_gate_fit?: boolean | null;
+  sql_gate_authority?: boolean | null;
+  sql_gate_timeline?: boolean | null;
+  sql_gate_budget?: boolean | null;
+  scorecard_total?: number | null;
+}): boolean {
+  return getLeadGateCount(lead) === 5 && (lead.scorecard_total ?? 0) >= SCORECARD_MIN_WON_POINTS;
+}
+
+export function getLeadDateRangeBounds(dateFilter: string): { startDate?: string; endDate?: string } {
+  if (dateFilter === "all") return {};
+  const now = new Date();
+  if (dateFilter === "today") {
+    return { startDate: now.toISOString().split("T")[0] };
+  }
+  if (dateFilter === "yesterday") {
+    const yesterday = new Date(now);
+    yesterday.setDate(yesterday.getDate() - 1);
+    return {
+      startDate: yesterday.toISOString().split("T")[0],
+      endDate: now.toISOString().split("T")[0],
+    };
+  }
+  if (dateFilter === "this_month") {
+    return {
+      startDate: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`,
+    };
+  }
+  return {};
+}
+
 export function isValidPriorityTier(value: string | null | undefined): value is PriorityTier {
   return !!value && value in PRIORITY_TIER_MAP;
 }

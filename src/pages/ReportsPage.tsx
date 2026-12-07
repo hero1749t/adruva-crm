@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePermissions } from "@/hooks/usePermissions";
+import { getAssignmentVisibilityMode } from "@/lib/assignment-visibility";
+import { formatCustomFieldValue, fetchCustomFieldValuesRawMap } from "@/hooks/useCustomFields";
 import { format, subMonths, startOfMonth, endOfMonth, isWithinInterval } from "date-fns";
 import {
   IndianRupee, TrendingUp, Users, ClipboardList,
@@ -46,6 +48,7 @@ const ReportsPage = () => {
   const { profile } = useAuth();
   const { can } = usePermissions();
   const isOwnerOrAdmin = can("reports", "view");
+  const visibilityMode = getAssignmentVisibilityMode(profile);
 
   /* ── date range filter ── */
   const [startDate, setStartDate] = useState<Date | undefined>(startOfMonth(subMonths(new Date(), 5)));
@@ -112,13 +115,41 @@ const ReportsPage = () => {
   });
 
   const { data: leads = [] } = useQuery({
-    queryKey: ["reports-leads"],
+    queryKey: ["reports-leads", visibilityMode, profile?.id],
     queryFn: async () => {
-      const { data } = await supabase
+      let query = supabase
         .from("leads")
-        .select("id, status, source, created_at")
+        .select("id, status, source, created_at, assigned_to")
         .eq("is_deleted", false);
+      if (visibilityMode === "own_only" && profile?.id) {
+        query = query.eq("assigned_to", profile.id);
+      } else if (visibilityMode === "own_or_unassigned" && profile?.id) {
+        query = query.or(`assigned_to.eq.${profile.id},assigned_to.is.null`);
+      }
+      const { data } = await query;
       return data || [];
+    },
+  });
+
+  const { data: leadSourceCustomMap = {} } = useQuery({
+    queryKey: ["reports-lead-source-custom", leads.map((l) => l.id)],
+    enabled: leads.length > 0,
+    queryFn: async () => {
+      const { data: defs } = await supabase
+        .from("custom_field_definitions")
+        .select("id")
+        .eq("entity_type", "lead")
+        .eq("field_key", "source")
+        .limit(1);
+      const sourceDefId = defs?.[0]?.id;
+      if (!sourceDefId) return {} as Record<string, string>;
+      const rawMap = await fetchCustomFieldValuesRawMap("lead", leads.map((l) => l.id));
+      const out: Record<string, string> = {};
+      for (const [leadId, fields] of Object.entries(rawMap)) {
+        const formatted = formatCustomFieldValue(fields[sourceDefId]);
+        if (formatted) out[leadId] = formatted;
+      }
+      return out;
     },
   });
 
@@ -244,13 +275,13 @@ const ReportsPage = () => {
   const leadSourceData = useMemo(() => {
     const counts: Record<string, number> = {};
     filteredLeads.forEach((l) => {
-      const src = (l as any).source || "Unknown";
+      const src = leadSourceCustomMap[l.id] || (l as any).source || "Unknown";
       counts[src] = (counts[src] || 0) + 1;
     });
     return Object.entries(counts)
       .map(([name, value]) => ({ name, value }))
       .sort((a, b) => b.value - a.value);
-  }, [filteredLeads]);
+  }, [filteredLeads, leadSourceCustomMap]);
 
   /* ── MRR breakdown ── */
   const mrrData = useMemo(() => {

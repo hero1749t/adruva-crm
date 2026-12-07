@@ -16,6 +16,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { usePermissions } from "@/hooks/usePermissions";
 import { logActivity } from "@/hooks/useActivityLog";
 import { sendStatusEmail } from "@/lib/send-status-email";
+import { executeAutomationRules } from "@/lib/automation-engine";
 import { RejectLeadDialog, rejectLeadsWithCriteria } from "./RejectLeadDialog";
 import { MeetingQualificationDialog } from "./MeetingQualificationDialog";
 import { LeadLostDialog, markLeadsAsLost } from "./LeadLostDialog";
@@ -122,10 +123,6 @@ export default function LeadsKanbanView({ leads, isLoading }: Props) {
 
     if (!COLUMNS.some((c) => c.id === newStatus)) return;
 
-    if (newStatus === "rejected") {
-      setPendingReject(lead);
-      return;
-    }
     if (newStatus === "lead_won") {
       setPendingWon(lead);
       return;
@@ -136,9 +133,32 @@ export default function LeadsKanbanView({ leads, isLoading }: Props) {
     }
 
     const oldStatus = lead.status;
-    await supabase.from("leads").update({ status: newStatus as any }).eq("id", leadId);
+    const { error } = await supabase.from("leads").update({ status: newStatus as any }).eq("id", leadId);
+    if (error) {
+      toast({ title: "Status update failed", description: error.message, variant: "destructive" });
+      return;
+    }
     invalidateLeadRelatedQueries(queryClient);
+    queryClient.invalidateQueries({ queryKey: ["lead-activities", leadId] });
     logActivity({ entity: "lead", entityId: leadId, action: "status_changed", metadata: { name: lead.name, from: oldStatus, to: newStatus } });
+    await supabase.from("lead_activities").insert({
+      lead_id: leadId,
+      type: "note",
+      content: `Status changed to ${COLUMNS.find((c) => c.id === newStatus)?.label || newStatus}`,
+      created_by: profile?.id || null,
+    });
+    executeAutomationRules({
+      triggerEvent: "lead_status_changed",
+      entityId: leadId,
+      entityData: {
+        _entity_type: "lead",
+        id: leadId,
+        name: lead.name,
+        status: newStatus,
+        assigned_to: lead.assigned_to || null,
+      },
+      oldData: { status: oldStatus },
+    });
     sendStatusEmail({ entity: "lead", entityName: lead.name, oldStatus, newStatus, assignedTo: lead.assigned_to });
     toast({ title: `${lead.name} → ${COLUMNS.find((c) => c.id === newStatus)?.label}` });
   };

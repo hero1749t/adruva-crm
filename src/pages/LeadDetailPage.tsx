@@ -5,8 +5,8 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePermissions } from "@/hooks/usePermissions";
-import { notifyLeadAssigned, notifyClientCreated } from "@/lib/email-notifications";
-import { notifyLeadAssignmentInApp, notifyLeadWonInApp } from "@/lib/in-app-notifications";
+import { notifyLeadAssigned } from "@/lib/email-notifications";
+import { notifyLeadAssignmentInApp } from "@/lib/in-app-notifications";
 import { executeAutomationRules } from "@/lib/automation-engine";
 import { sendStatusEmail } from "@/lib/send-status-email";
 import { CommunicationLog } from "@/components/CommunicationLog";
@@ -185,20 +185,6 @@ const LeadDetailPage = () => {
           queryClient.invalidateQueries({ queryKey: ["lead-activities", id] });
         });
         sendStatusEmail({ entity: "lead", entityName: lead?.name || "", oldStatus, newStatus: updates.status as string, assignedTo: lead?.assigned_to });
-        // If lead_won, notify about client creation
-        if (updates.status === "lead_won") {
-          const managerName = teamMembers.find((m) => m.id === lead?.assigned_to)?.name;
-          notifyLeadWonInApp({
-            leadName: lead?.name || "",
-            assignedManagerId: lead?.assigned_to,
-            assignedManagerName: managerName,
-          });
-          notifyClientCreated({
-            clientName: lead?.name || "",
-            companyName: lead?.company_name,
-            assignedManager: managerName,
-          });
-        }
       } else if ("assigned_to" in updates && updates.assigned_to !== (lead?.assigned_to ?? null)) {
         const nextAssignee = updates.assigned_to as string | null;
         const member = nextAssignee ? teamMembers.find((m) => m.id === nextAssignee) : null;
@@ -537,6 +523,7 @@ const LeadDetailPage = () => {
                 <Select
                   value={lead.status}
                   onValueChange={(v) => {
+                    if (lead.status === "rejected") return;
                     if (v === "rejected") {
                       setRejectDialogOpen(true);
                       return;
@@ -553,12 +540,15 @@ const LeadDetailPage = () => {
                     }
                     updateLead.mutate({ status: v });
                   }}
-                  disabled={!canManageLead}
+                  disabled={!canManageLead || lead.status === "rejected"}
                 >
                   <SelectTrigger className="h-9 border-border bg-muted/30 text-sm">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
+                    {lead.status === "rejected" && (
+                      <SelectItem value="rejected">{LEAD_STATUS_CONFIG.rejected.label}</SelectItem>
+                    )}
                     {Object.entries(LEAD_STATUS_CONFIG)
                       .filter(([key]) => key !== "rejected")
                       .map(([key, conf]) => (
@@ -566,6 +556,11 @@ const LeadDetailPage = () => {
                       ))}
                   </SelectContent>
                 </Select>
+                {lead.status === "rejected" && (
+                  <p className="mt-1 text-[11px] text-orange-400/90">
+                    One-way exit: export from Rejected Leads for marketing, clear, and re-import via CSV to re-enter the funnel.
+                  </p>
+                )}
               </div>
               <div>
                 <p className="mb-1 font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">

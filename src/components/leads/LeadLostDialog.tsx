@@ -19,6 +19,7 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { logActivity } from "@/hooks/useActivityLog";
 import { sendStatusEmail } from "@/lib/send-status-email";
+import { executeAutomationRules } from "@/lib/automation-engine";
 import { OFFICIAL_LOST_CODES, SCORECARD_MIN_WON_POINTS } from "@/lib/lead-config";
 import { cn } from "@/lib/utils";
 import { AlertCircle, Loader2 } from "lucide-react";
@@ -184,6 +185,18 @@ export async function markLeadsAsLost({
       entityId: l.id,
       action: "status_changed",
       metadata: { name: l.name, from: l.status, to: "lead_lost", lostCode, notes: trimmed },
+    });
+    executeAutomationRules({
+      triggerEvent: "lead_status_changed",
+      entityId: l.id,
+      entityData: {
+        _entity_type: "lead",
+        id: l.id,
+        name: l.name,
+        status: "lead_lost",
+        assigned_to: l.assigned_to || null,
+      },
+      oldData: { status: l.status },
     });
     sendStatusEmail({
       entity: "lead",

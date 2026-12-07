@@ -17,11 +17,14 @@ import {
   updateLeadPriorityWithReason,
 } from "@/components/leads/PriorityTierChangeDialog";
 import { RejectLeadDialog, rejectLeadsWithCriteria } from "@/components/leads/RejectLeadDialog";
+import { LeadLostDialog, markLeadsAsLost } from "@/components/leads/LeadLostDialog";
 import { MeetingQualificationDialog } from "@/components/leads/MeetingQualificationDialog";
 import { ConvertToClientDialog } from "@/components/leads/ConvertToClientDialog";
 import {
   PRIORITY_TIER_MAP,
   PRIORITY_TIER_OPTIONS,
+  getLeadGateCount,
+  hasPassedWonQualification,
   type PriorityTier,
   type RejectionCriterionKey,
 } from "@/lib/lead-config";
@@ -182,6 +185,8 @@ const MeetingsPage = () => {
   const [convertLead, setConvertLead] = useState<any | null>(null);
   const [rejectLead, setRejectLead] = useState<{ id: string; name: string; status: string; assigned_to?: string | null } | null>(null);
   const [rejecting, setRejecting] = useState(false);
+  const [lostLead, setLostLead] = useState<{ id: string; name: string; status: string; assigned_to?: string | null; scorecard_total?: number | null } | null>(null);
+  const [markingLost, setMarkingLost] = useState(false);
 
   const canEditMeetings = can("meetings", "edit") || isOwner;
   const visibilityMode = getAssignmentVisibilityMode(profile);
@@ -464,8 +469,8 @@ const MeetingsPage = () => {
                               notifyLeadAssignmentInApp({
                                 leadName: lead.name,
                                 assignedToId: newAssignee,
-                                assignedManagerName: member?.name,
-                              } as any);
+                                assignedToName: member?.name,
+                              });
                               notifyLeadAssigned({
                                 leadName: lead.name,
                                 assignedToId: newAssignee,
@@ -528,14 +533,9 @@ const MeetingsPage = () => {
                     </td>
                     <td className="px-4 py-3">
                       {(() => {
-                        const gatesPassed = [
-                          lead.sql_gate_pain,
-                          lead.sql_gate_fit,
-                          lead.sql_gate_authority,
-                          lead.sql_gate_timeline,
-                          lead.sql_gate_budget,
-                        ].filter(Boolean).length;
+                        const gatesPassed = getLeadGateCount(lead);
                         const scoreTotal = lead.scorecard_total ?? 0;
+                        const passed = hasPassedWonQualification(lead);
                         return (
                           <Button
                             variant="outline"
@@ -543,7 +543,7 @@ const MeetingsPage = () => {
                             disabled={!canManageRow}
                             className={cn(
                               "h-7 gap-1.5 px-2.5 font-mono text-[10px]",
-                              gatesPassed === 5 && scoreTotal >= 12 && "border-success/50 bg-success/10 text-success"
+                              passed && "border-success/50 bg-success/10 text-success"
                             )}
                             onClick={() => setQualLead(lead)}
                           >
@@ -593,21 +593,39 @@ const MeetingsPage = () => {
                           <ExternalLink className="h-3.5 w-3.5" /> Open
                         </Button>
                         {canManageRow && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 gap-1 px-2 text-xs text-orange-400 hover:bg-orange-500/10 hover:text-orange-300"
-                            onClick={() =>
-                              setRejectLead({
-                                id: lead.id,
-                                name: lead.name,
-                                status: lead.status,
-                                assigned_to: lead.assigned_to,
-                              })
-                            }
-                          >
-                            <UserX className="h-3.5 w-3.5" /> Reject
-                          </Button>
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 gap-1 px-2 text-xs text-destructive hover:bg-destructive/10"
+                              onClick={() =>
+                                setLostLead({
+                                  id: lead.id,
+                                  name: lead.name,
+                                  status: lead.status,
+                                  assigned_to: lead.assigned_to,
+                                  scorecard_total: lead.scorecard_total,
+                                })
+                              }
+                            >
+                              Lost
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 gap-1 px-2 text-xs text-orange-400 hover:bg-orange-500/10 hover:text-orange-300"
+                              onClick={() =>
+                                setRejectLead({
+                                  id: lead.id,
+                                  name: lead.name,
+                                  status: lead.status,
+                                  assigned_to: lead.assigned_to,
+                                })
+                              }
+                            >
+                              <UserX className="h-3.5 w-3.5" /> Reject
+                            </Button>
+                          </>
                         )}
                       </div>
                     </td>
@@ -708,6 +726,55 @@ const MeetingsPage = () => {
         onSaved={() => {
           queryClient.invalidateQueries({ queryKey: ["meetings"] });
           queryClient.invalidateQueries({ queryKey: ["leads"] });
+        }}
+        onSwitchToLost={(currentScore) => {
+          if (!qualLead) return;
+          const target = qualLead;
+          setQualLead(null);
+          setLostLead({
+            id: target.id,
+            name: target.name,
+            status: target.status,
+            assigned_to: target.assigned_to,
+            scorecard_total: currentScore,
+          });
+        }}
+      />
+
+      <LeadLostDialog
+        open={!!lostLead}
+        onOpenChange={(open) => {
+          if (!open) setLostLead(null);
+        }}
+        leadName={lostLead?.name || ""}
+        currentScore={lostLead?.scorecard_total}
+        isPending={markingLost}
+        onConfirm={async (lostCode, notes) => {
+          if (!lostLead) return;
+          setMarkingLost(true);
+          try {
+            await markLeadsAsLost({
+              leadsInfo: [{
+                id: lostLead.id,
+                name: lostLead.name,
+                status: lostLead.status,
+                assigned_to: lostLead.assigned_to,
+              }],
+              lostCode,
+              notes,
+              userId: profile?.id,
+            });
+            queryClient.invalidateQueries({ queryKey: ["meetings"] });
+            queryClient.invalidateQueries({ queryKey: ["leads"] });
+            queryClient.invalidateQueries({ queryKey: ["leads-kanban"] });
+            queryClient.invalidateQueries({ queryKey: ["leads-dashboard"] });
+            toast({ title: `${lostLead.name} → Lead Lost` });
+            setLostLead(null);
+          } catch (err: any) {
+            toast({ title: "Lead Lost update failed", description: err.message, variant: "destructive" });
+          } finally {
+            setMarkingLost(false);
+          }
         }}
       />
 

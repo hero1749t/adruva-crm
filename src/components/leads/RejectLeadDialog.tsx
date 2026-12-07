@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
 import { logActivity } from "@/hooks/useActivityLog";
 import { sendStatusEmail } from "@/lib/send-status-email";
+import { executeAutomationRules } from "@/lib/automation-engine";
 import {
   MIN_REJECTION_NOTES_LENGTH,
   MIN_REJECTION_POINTS,
@@ -234,6 +235,18 @@ export async function rejectLeadsWithCriteria({
       entityId: l.id,
       action: "status_changed",
       metadata: { name: l.name, from: l.status, to: "rejected", reasons, points: totalPoints, notes: trimmedNotes },
+    });
+    executeAutomationRules({
+      triggerEvent: "lead_status_changed",
+      entityId: l.id,
+      entityData: {
+        _entity_type: "lead",
+        id: l.id,
+        name: l.name,
+        status: "rejected",
+        assigned_to: l.assigned_to || null,
+      },
+      oldData: { status: l.status },
     });
     sendStatusEmail({
       entity: "lead",

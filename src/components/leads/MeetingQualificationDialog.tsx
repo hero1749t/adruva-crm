@@ -10,9 +10,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { logActivity } from "@/hooks/useActivityLog";
 import { sendStatusEmail } from "@/lib/send-status-email";
+import { notifyLeadWonInApp } from "@/lib/in-app-notifications";
+import { executeAutomationRules } from "@/lib/automation-engine";
 import { SCORECARD_MAX_POINTS, SCORECARD_MIN_WON_POINTS } from "@/lib/lead-config";
 import { CheckCircle2, ClipboardCheck, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -80,6 +83,7 @@ export function MeetingQualificationDialog({
   onSaved,
   onSwitchToLost,
 }: MeetingQualificationDialogProps) {
+  const { profile } = useAuth();
   const { toast } = useToast();
   const [saving, setSaving] = useState(false);
   const [gates, setGates] = useState<Record<string, boolean>>({});
@@ -127,7 +131,8 @@ export function MeetingQualificationDialog({
   };
   const totalScore = Object.values(weightedScores).reduce((sum, v) => sum + v, 0);
   const meetsWonBenchmark = gateCount === 5 && totalScore >= SCORECARD_MIN_WON_POINTS;
-  const canSubmit = mode === "won" ? meetsWonBenchmark : true;
+  const requiresWonBenchmark = mode === "won" || lead.status === "lead_won";
+  const canSubmit = requiresWonBenchmark ? meetsWonBenchmark : true;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -150,6 +155,7 @@ export function MeetingQualificationDialog({
         scorecard_needs_owner_approval: needsOwnerApproval,
       };
 
+      const isNewlyWon = mode === "won" && lead.status !== "lead_won";
       if (mode === "won") {
         updates.status = "lead_won";
       }
@@ -163,6 +169,7 @@ export function MeetingQualificationDialog({
           lead_id: lead.id,
           type: "funnel",
           content: `Marked Lead Won (Gates: ${gateCount}/5 · Scorecard: ${totalScore}/${SCORECARD_MAX_POINTS})`,
+          created_by: profile?.id || null,
         });
         logActivity({
           entity: "lead",
@@ -176,6 +183,24 @@ export function MeetingQualificationDialog({
             scorecardTotal: totalScore,
           },
         });
+        if (isNewlyWon) {
+          executeAutomationRules({
+            triggerEvent: "lead_status_changed",
+            entityId: lead.id,
+            entityData: {
+              _entity_type: "lead",
+              id: lead.id,
+              name: lead.name,
+              status: "lead_won",
+              assigned_to: lead.assigned_to || null,
+            },
+            oldData: { status: oldStatus },
+          });
+          notifyLeadWonInApp({
+            leadName: lead.name,
+            assignedManagerId: lead.assigned_to,
+          });
+        }
         sendStatusEmail({
           entity: "lead",
           entityName: lead.name,
@@ -192,6 +217,7 @@ export function MeetingQualificationDialog({
           lead_id: lead.id,
           type: "funnel",
           content: `Qualification updated (Gates: ${gateCount}/5 · Scorecard: ${totalScore}/${SCORECARD_MAX_POINTS})`,
+          created_by: profile?.id || null,
         });
         logActivity({
           entity: "lead",
@@ -220,11 +246,11 @@ export function MeetingQualificationDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 font-display">
             <ClipboardCheck className="h-5 w-5 text-primary" />
-            {mode === "won" ? `Lead Won Qualification — ${lead.name}` : `Discovery Qualification — ${lead.name}`}
+            {mode === "won" ? `Lead Won Qualification — ${lead.name}` : `5-Gate & 21-Point Qualification — ${lead.name}`}
           </DialogTitle>
           <DialogDescription>
-            {mode === "won"
-              ? `All 5 Mandatory Gates and at least ${SCORECARD_MIN_WON_POINTS} / ${SCORECARD_MAX_POINTS} points (0–2 rating × weight) are required before marking Lead Won.`
+            {requiresWonBenchmark
+              ? `All 5 Mandatory Gates and at least ${SCORECARD_MIN_WON_POINTS} / ${SCORECARD_MAX_POINTS} points (0–2 rating × weight) are required to hold Lead Won status.`
               : "Rate each criterion on the 0–2 scale (weighted total out of 21) and verify the 5 Mandatory Gates."}
           </DialogDescription>
         </DialogHeader>
@@ -332,7 +358,7 @@ export function MeetingQualificationDialog({
           </div>
 
           <DialogFooter className="flex-wrap gap-2">
-            {mode === "won" && onSwitchToLost && !meetsWonBenchmark && (
+            {onSwitchToLost && !meetsWonBenchmark && (
               <Button
                 type="button"
                 variant="outline"

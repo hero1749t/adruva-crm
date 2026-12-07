@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Search, Plus, Download, Upload, ChevronLeft, ChevronRight, Trash2, UserPlus, X, ArrowUpDown, LayoutGrid, List, CalendarCheck, FileText, UserX } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -40,8 +40,15 @@ import { LeadLostDialog, markLeadsAsLost } from "@/components/leads/LeadLostDial
 import { exportLeadsCsv } from "@/lib/csv-utils";
 import { cn } from "@/lib/utils";
 import { useDebounce } from "@/hooks/use-debounce";
-import { useCustomFieldDefs, useCustomFieldValues, useCustomFieldValuesRaw } from "@/hooks/useCustomFields";
+import {
+  fetchCustomFieldValuesRawMap,
+  formatCustomFieldValue,
+  useCustomFieldDefs,
+  useCustomFieldValues,
+  useCustomFieldValuesRaw,
+} from "@/hooks/useCustomFields";
 import { getAssignmentVisibilityMode } from "@/lib/assignment-visibility";
+import { executeAutomationRules } from "@/lib/automation-engine";
 import { InlineEditableCell } from "@/components/InlineEditableCell";
 import { CustomFieldTableCell } from "@/components/CustomFieldTableCell";
 import {
@@ -49,6 +56,7 @@ import {
   LEAD_STATUS_TABS,
   PRIORITY_TIER_MAP,
   PRIORITY_TIER_OPTIONS,
+  getLeadDateRangeBounds,
   getLeadStatusConfig,
   type PriorityTier,
   type RejectionCriterionKey,
@@ -66,10 +74,16 @@ function invalidateLeadRelatedQueries(queryClient: ReturnType<typeof useQueryCli
 }
 
 const LeadsPage = () => {
+  const [searchParams] = useSearchParams();
+  const initialUrlStatus = searchParams.get("status");
+  const validInitialStatus =
+    initialUrlStatus && initialUrlStatus !== "rejected" && initialUrlStatus in LEAD_STATUS_CONFIG
+      ? initialUrlStatus
+      : "all";
   const [search, setSearch] = useState("");
   const [viewMode, setViewMode] = useState<"table" | "kanban">("table");
   const debouncedSearch = useDebounce(search, 400);
-  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<string>(validInitialStatus);
   const [priorityFilter, setPriorityFilter] = useState<string>("all");
   const [assignedFilter, setAssignedFilter] = useState<string>("all");
   const [dateFilter, setDateFilter] = useState<string>("all");
@@ -102,9 +116,22 @@ const LeadsPage = () => {
   const queryClient = useQueryClient();
   const { can, isOwner, isAdmin } = usePermissions();
   const isOwnerOrAdmin = can("leads", "create") || can("leads", "update");
-  const canDeleteLeads = can("leads", "delete");
+  const canDeleteLeads = can("leads", "delete") || isOwner;
+  const canSelectLeads = isOwnerOrAdmin || canDeleteLeads;
   const showAssignedFilter = isOwner || isAdmin;
   const visibilityMode = getAssignmentVisibilityMode(profile);
+
+  useEffect(() => {
+    const paramStatus = searchParams.get("status");
+    if (paramStatus === "rejected") {
+      navigate("/rejected-leads", { replace: true });
+      return;
+    }
+    if (paramStatus && paramStatus in LEAD_STATUS_CONFIG) {
+      setStatusFilter(paramStatus);
+      setPage(1);
+    }
+  }, [searchParams, navigate]);
 
   const { data, isLoading } = useQuery({
     queryKey: ["leads", statusFilter, priorityFilter, debouncedSearch, assignedFilter, dateFilter, page],
@@ -143,23 +170,9 @@ const LeadsPage = () => {
         query = query.or(`name.ilike.%${debouncedSearch}%,email.ilike.%${debouncedSearch}%,phone.ilike.%${debouncedSearch}%,company_name.ilike.%${debouncedSearch}%`);
       }
 
-      if (dateFilter !== "all") {
-        const now = new Date();
-        let startDate = "";
-        let endDate: string | undefined;
-        if (dateFilter === "today") {
-          startDate = now.toISOString().split("T")[0];
-        } else if (dateFilter === "yesterday") {
-          const yesterday = new Date(now);
-          yesterday.setDate(yesterday.getDate() - 1);
-          startDate = yesterday.toISOString().split("T")[0];
-          endDate = now.toISOString().split("T")[0];
-        } else if (dateFilter === "this_month") {
-          startDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
-        }
-        if (startDate) query = query.gte("created_at", startDate);
-        if (endDate) query = query.lt("created_at", endDate);
-      }
+      const { startDate, endDate } = getLeadDateRangeBounds(dateFilter);
+      if (startDate) query = query.gte("created_at", startDate);
+      if (endDate) query = query.lt("created_at", endDate);
 
       const { data, count } = await query;
       return { leads: data || [], total: count || 0 };
@@ -201,6 +214,9 @@ const LeadsPage = () => {
       if (debouncedSearch) {
         query = query.or(`name.ilike.%${debouncedSearch}%,email.ilike.%${debouncedSearch}%,phone.ilike.%${debouncedSearch}%,company_name.ilike.%${debouncedSearch}%`);
       }
+      const { startDate, endDate } = getLeadDateRangeBounds(dateFilter);
+      if (startDate) query = query.gte("created_at", startDate);
+      if (endDate) query = query.lt("created_at", endDate);
       const { data } = await query;
       return data || [];
     },
@@ -473,15 +489,38 @@ const LeadsPage = () => {
       }
       const { error } = await supabase.from("leads").update({ status: bulkStatus as any }).in("id", ids);
       if (error) throw error;
-      for (const id of ids) {
-        const lead = leads.find((l) => l.id === id);
-        logActivity({ entity: "lead", entityId: id, action: "status_changed", metadata: { name: lead?.name, from: lead?.status, to: bulkStatus } });
+      const targetLeads = leads.filter((l) => ids.includes(l.id));
+      await supabase.from("lead_activities").insert(
+        targetLeads.map((lead) => ({
+          lead_id: lead.id,
+          type: "note",
+          content: `Status changed from ${getLeadStatusConfig(lead.status).label} to ${getLeadStatusConfig(bulkStatus).label}`,
+          created_by: profile?.id || null,
+        }))
+      );
+      for (const lead of targetLeads) {
+        logActivity({ entity: "lead", entityId: lead.id, action: "status_changed", metadata: { name: lead.name, from: lead.status, to: bulkStatus } });
+        executeAutomationRules({
+          triggerEvent: "lead_status_changed",
+          entityId: lead.id,
+          entityData: {
+            _entity_type: "lead",
+            id: lead.id,
+            name: lead.name,
+            email: lead.email || "",
+            status: bulkStatus,
+            assigned_to: lead.assigned_to || null,
+          },
+          oldData: { status: lead.status },
+        });
+        sendStatusEmail({ entity: "lead", entityName: lead.name, oldStatus: lead.status, newStatus: bulkStatus, assignedTo: lead.assigned_to });
       }
       return "DONE";
     },
     onSuccess: (res) => {
       if (res === "OPEN_DIALOG") return;
       invalidateLeadRelatedQueries(queryClient);
+      queryClient.invalidateQueries({ queryKey: ["lead-activities"] });
       toast({ title: `${selected.size} lead(s) status updated` });
       clearSelection();
       setStatusDialogOpen(false);
@@ -583,9 +622,24 @@ const LeadsPage = () => {
                   if (debouncedSearch) {
                     exportQuery = exportQuery.or(`name.ilike.%${debouncedSearch}%,email.ilike.%${debouncedSearch}%,phone.ilike.%${debouncedSearch}%,company_name.ilike.%${debouncedSearch}%`);
                   }
+                  const { startDate, endDate } = getLeadDateRangeBounds(dateFilter);
+                  if (startDate) exportQuery = exportQuery.gte("created_at", startDate);
+                  if (endDate) exportQuery = exportQuery.lt("created_at", endDate);
                   const { data: allRows } = await exportQuery;
-                  const rowsToExport = allRows && allRows.length > 0 ? allRows : leads;
-                  exportLeadsCsv(rowsToExport, customFieldDefs, customFieldValues);
+                  const rowsToExport = allRows || [];
+                  const exportIds = rowsToExport.map((r) => r.id);
+                  const rawExportCf = customFieldDefs.length > 0 && exportIds.length > 0
+                    ? await fetchCustomFieldValuesRawMap("lead", exportIds)
+                    : {};
+                  const formattedExportCf: Record<string, Record<string, string>> = Object.fromEntries(
+                    Object.entries(rawExportCf).map(([entityId, fields]) => [
+                      entityId,
+                      Object.fromEntries(
+                        Object.entries(fields).map(([defId, rawVal]) => [defId, formatCustomFieldValue(rawVal)])
+                      ),
+                    ])
+                  );
+                  exportLeadsCsv(rowsToExport, customFieldDefs, formattedExportCf);
                   toast({ title: `Exported ${rowsToExport.length} lead(s)` });
                 }}
               >
@@ -654,7 +708,7 @@ const LeadsPage = () => {
                 </Button>
               </>
             )}
-            {isOwner && (
+            {canDeleteLeads && (
               <Button variant="outline" size="sm" className="gap-2 border-destructive/30 text-destructive hover:bg-destructive/10" onClick={() => setDeleteDialogOpen(true)}>
                 <Trash2 className="h-4 w-4" /> Delete
               </Button>
@@ -761,7 +815,7 @@ const LeadsPage = () => {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border bg-surface">
-              {isOwnerOrAdmin && (
+              {canSelectLeads && (
                 <th className="w-10 px-3 py-3">
                   <Checkbox checked={allPageSelected && leads.length > 0} onCheckedChange={toggleAll} aria-label="Select all" />
                 </th>
@@ -784,14 +838,14 @@ const LeadsPage = () => {
             {isLoading ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <tr key={i} className="border-b border-border/50">
-                  {Array.from({ length: (isOwnerOrAdmin ? 10 : 9) + customFieldDefs.length }).map((_, j) => (
+                  {Array.from({ length: (canSelectLeads ? 10 : 9) + customFieldDefs.length }).map((_, j) => (
                     <td key={j} className="px-4 py-3"><div className="h-4 w-24 animate-pulse rounded bg-muted" /></td>
                   ))}
                 </tr>
               ))
             ) : leads.length === 0 ? (
               <tr>
-                <td colSpan={(isOwnerOrAdmin ? 10 : 9) + customFieldDefs.length} className="px-4 py-12 text-center text-muted-foreground">No leads found</td>
+                <td colSpan={(canSelectLeads ? 10 : 9) + customFieldDefs.length} className="px-4 py-12 text-center text-muted-foreground">No leads found</td>
               </tr>
             ) : (
               leads.map((lead) => {
@@ -812,7 +866,7 @@ const LeadsPage = () => {
                     )}
                     onClick={() => navigate(`/leads/${lead.id}`)}
                   >
-                    {isOwnerOrAdmin && (
+                    {canSelectLeads && (
                       <td className="w-10 px-3 py-3" onClick={(e) => e.stopPropagation()}>
                         <Checkbox checked={isSelected} onCheckedChange={() => toggleSelect(lead.id)} aria-label={`Select ${lead.name}`} />
                       </td>
@@ -910,6 +964,19 @@ const LeadsPage = () => {
                             invalidateLeadRelatedQueries(queryClient);
                             queryClient.invalidateQueries({ queryKey: ["lead-activities", lead.id] });
                             logActivity({ entity: "lead", entityId: lead.id, action: "status_changed", metadata: { name: lead.name, from: oldStatus, to: v } });
+                            executeAutomationRules({
+                              triggerEvent: "lead_status_changed",
+                              entityId: lead.id,
+                              entityData: {
+                                _entity_type: "lead",
+                                id: lead.id,
+                                name: lead.name,
+                                email: lead.email || "",
+                                status: v,
+                                assigned_to: lead.assigned_to || null,
+                              },
+                              oldData: { status: oldStatus },
+                            });
                             void supabase.from("lead_activities").insert({
                               lead_id: lead.id,
                               type: "note",

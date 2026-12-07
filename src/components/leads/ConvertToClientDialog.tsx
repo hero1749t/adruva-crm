@@ -12,10 +12,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { logActivity } from "@/hooks/useActivityLog";
 import { notifyClientCreated } from "@/lib/email-notifications";
-import { Loader2, UserCheck } from "lucide-react";
+import { getLeadGateCount, hasPassedWonQualification, SCORECARD_MAX_POINTS, SCORECARD_MIN_WON_POINTS } from "@/lib/lead-config";
+import { AlertTriangle, Loader2, UserCheck } from "lucide-react";
 
 interface ConvertLeadInput {
   id: string;
@@ -32,6 +34,12 @@ interface ConvertLeadInput {
   source?: string | null;
   business_type?: string | null;
   service_interest?: string[] | null;
+  sql_gate_pain?: boolean | null;
+  sql_gate_fit?: boolean | null;
+  sql_gate_authority?: boolean | null;
+  sql_gate_timeline?: boolean | null;
+  sql_gate_budget?: boolean | null;
+  scorecard_total?: number | null;
   profiles?: { name?: string } | null;
 }
 
@@ -51,6 +59,7 @@ export function ConvertToClientDialog({
   onConverted,
 }: ConvertToClientDialogProps) {
   const navigate = useNavigate();
+  const { profile } = useAuth();
   const { toast } = useToast();
   const [submitting, setSubmitting] = useState(false);
 
@@ -76,10 +85,37 @@ export function ConvertToClientDialog({
 
   if (!lead) return null;
 
+  const gateCount = getLeadGateCount(lead);
+  const scoreTotal = lead.scorecard_total ?? 0;
+  const qualificationPassed = hasPassedWonQualification(lead);
+
   const handleConvert = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!qualificationPassed) {
+      toast({
+        title: "Qualification incomplete",
+        description: `Complete 5/5 Mandatory Gates and at least ${SCORECARD_MIN_WON_POINTS}/${SCORECARD_MAX_POINTS} Scorecard points before converting.`,
+        variant: "destructive",
+      });
+      return;
+    }
     setSubmitting(true);
     try {
+      // Merge source / business_type / service_interest from lead custom fields if present
+      const { data: cfRows } = await supabase
+        .from("custom_field_values")
+        .select("value, custom_field_definitions!inner(field_key)")
+        .eq("entity_type", "lead")
+        .eq("entity_id", lead.id);
+      const cfMap: Record<string, string> = {};
+      for (const row of (cfRows as any[]) || []) {
+        const key = row.custom_field_definitions?.field_key;
+        if (key && row.value) cfMap[key] = String(row.value);
+      }
+      const resolvedServices = cfMap.service_interest
+        ? cfMap.service_interest.split(/[;,]+/).map((s) => s.trim()).filter(Boolean)
+        : lead.service_interest || (offerBundle ? [offerBundle.trim()] : null);
+
       const handoffDossier = {
         company_and_url: `${lead.company_name || lead.name}${websiteUrl ? ` (${websiteUrl})` : ""}`,
         decision_maker: decisionMakerRole.trim(),
@@ -103,9 +139,9 @@ export function ConvertToClientDialog({
         source_lead_id: lead.id,
         plan: planName.trim() || null,
         monthly_payment: monthlyPayment ? Number(monthlyPayment) : null,
-        services: lead.service_interest || (offerBundle ? [offerBundle.trim()] : null),
-        source: lead.source || null,
-        business_type: lead.business_type || null,
+        services: resolvedServices,
+        source: cfMap.source || lead.source || null,
+        business_type: cfMap.business_type || lead.business_type || null,
         status: "new",
         start_date: new Date().toISOString().split("T")[0],
         handoff_dossier: handoffDossier,
@@ -152,6 +188,7 @@ export function ConvertToClientDialog({
         lead_id: lead.id,
         type: "funnel",
         content: `Converted to Client (${lead.name})`,
+        created_by: profile?.id || null,
         metadata: { clientId: created.id },
       });
 
@@ -248,13 +285,23 @@ export function ConvertToClientDialog({
             <div><strong className="text-foreground">5. Proof PDFs:</strong> {attachedPdfNames.length > 0 ? attachedPdfNames.join(", ") : "None attached"}</div>
             <div><strong className="text-foreground">7. Meeting Date:</strong> {lead.meeting_at ? new Date(lead.meeting_at).toLocaleString() : "Not scheduled"}</div>
             <div><strong className="text-foreground">8. Owner & Deal ID:</strong> {lead.profiles?.name || "Unassigned"} · {lead.id.slice(0, 8)}</div>
+            <div><strong className="text-foreground">Qualification Gate:</strong> {gateCount}/5 Gates · {scoreTotal}/{SCORECARD_MAX_POINTS} Scorecard</div>
           </div>
+
+          {!qualificationPassed && (
+            <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>
+                5/5 Mandatory Gates and at least {SCORECARD_MIN_WON_POINTS}/{SCORECARD_MAX_POINTS} scorecard points are required before converting to Client. Update Qualification in the Meeting row first.
+              </span>
+            </div>
+          )}
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
               Cancel
             </Button>
-            <Button type="submit" disabled={submitting} className="bg-success text-white hover:bg-success/90">
+            <Button type="submit" disabled={submitting || !qualificationPassed} className="bg-success text-white hover:bg-success/90">
               {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Create Client & Handoff
             </Button>

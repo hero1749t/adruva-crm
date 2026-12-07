@@ -47,6 +47,7 @@ const NewLeadDrawer = ({ open, onOpenChange }: NewLeadDrawerProps) => {
   const { toast } = useToast();
   const [emailChecking, setEmailChecking] = useState(false);
   const [emailExists, setEmailExists] = useState(false);
+  const [phoneExists, setPhoneExists] = useState(false);
 
   const { data: teamMembers = [] } = useQuery({
     queryKey: ["team-members"],
@@ -73,24 +74,59 @@ const NewLeadDrawer = ({ open, onOpenChange }: NewLeadDrawerProps) => {
   const watchedName = watch("name") || "";
 
   const checkEmailUnique = async (email: string) => {
-    if (!email || !z.string().email().safeParse(email).success) return;
+    const trimmed = email.trim().toLowerCase();
+    if (!trimmed || !z.string().email().safeParse(trimmed).success) {
+      setEmailExists(false);
+      return false;
+    }
     setEmailChecking(true);
     const { data } = await supabase
       .from("leads")
       .select("id")
-      .eq("email", email.trim())
+      .ilike("email", trimmed)
       .eq("is_deleted", false)
       .limit(1);
-    setEmailExists((data?.length ?? 0) > 0);
+    const exists = (data?.length ?? 0) > 0;
+    setEmailExists(exists);
     setEmailChecking(false);
+    return exists;
+  };
+
+  const checkPhoneUnique = async (phone: string) => {
+    const trimmed = phone.trim();
+    if (!trimmed || !phoneRegex.test(trimmed)) {
+      setPhoneExists(false);
+      return false;
+    }
+    const { data } = await supabase
+      .from("leads")
+      .select("id")
+      .eq("phone", trimmed)
+      .eq("is_deleted", false)
+      .limit(1);
+    const exists = (data?.length ?? 0) > 0;
+    setPhoneExists(exists);
+    return exists;
   };
 
   const createLead = useMutation({
     mutationFn: async (values: LeadFormValues) => {
+      const normalizedEmail = values.email.trim().toLowerCase();
+      const normalizedPhone = values.phone.trim();
+      const [dupEmail, dupPhone] = await Promise.all([
+        checkEmailUnique(normalizedEmail),
+        checkPhoneUnique(normalizedPhone),
+      ]);
+      if (dupEmail) {
+        throw new Error("A lead with this email already exists");
+      }
+      if (dupPhone) {
+        throw new Error("A lead with this phone number already exists");
+      }
       const { data, error } = await supabase.from("leads").insert({
         name: values.name.trim(),
-        email: values.email.trim(),
-        phone: values.phone.trim(),
+        email: normalizedEmail,
+        phone: normalizedPhone,
         company_name: values.company_name?.trim() || null,
         priority_tier: values.priority_tier || null,
         assigned_to: values.assigned_to || null,
@@ -132,6 +168,7 @@ const NewLeadDrawer = ({ open, onOpenChange }: NewLeadDrawerProps) => {
       }
       reset();
       setEmailExists(false);
+      setPhoneExists(false);
       onOpenChange(false);
     },
     onError: (err: Error) => {
@@ -140,13 +177,14 @@ const NewLeadDrawer = ({ open, onOpenChange }: NewLeadDrawerProps) => {
   });
 
   const onSubmit = (values: LeadFormValues) => {
-    if (emailExists) return;
+    if (emailExists || phoneExists) return;
     createLead.mutate(values);
   };
 
   const handleClose = () => {
     reset();
     setEmailExists(false);
+    setPhoneExists(false);
     onOpenChange(false);
   };
 
@@ -212,8 +250,10 @@ const NewLeadDrawer = ({ open, onOpenChange }: NewLeadDrawerProps) => {
               placeholder="+91 98765 43210"
               className="border-border bg-muted/30"
               maxLength={15}
+              onBlur={(e) => checkPhoneUnique(e.target.value)}
             />
             {errors.phone && <p className="text-xs text-destructive">{errors.phone.message}</p>}
+            {phoneExists && <p className="text-xs text-destructive">A lead with this phone number already exists</p>}
           </div>
 
           {/* Company */}
@@ -273,7 +313,7 @@ const NewLeadDrawer = ({ open, onOpenChange }: NewLeadDrawerProps) => {
 
           {/* Actions */}
           <div className="flex gap-3 pt-2">
-            <Button type="submit" className="flex-1 gap-2" disabled={createLead.isPending || emailExists}>
+            <Button type="submit" className="flex-1 gap-2" disabled={createLead.isPending || emailExists || phoneExists}>
               {createLead.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
               Create Lead
             </Button>
