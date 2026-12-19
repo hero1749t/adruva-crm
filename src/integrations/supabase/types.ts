@@ -567,6 +567,83 @@ export type Database = {
           },
         ]
       }
+      crm_departments: {
+        Row: {
+          code: string
+          created_at: string
+          created_by: string | null
+          description: string | null
+          id: string
+          name: string
+          sort_index: number
+          updated_at: string
+        }
+        Insert: {
+          code?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          name: string
+          sort_index?: number
+          updated_at?: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          name?: string
+          sort_index?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      crm_sub_departments: {
+        Row: {
+          code: string
+          created_at: string
+          created_by: string | null
+          department_id: string
+          description: string | null
+          id: string
+          name: string
+          sort_index: number
+          updated_at: string
+        }
+        Insert: {
+          code?: string
+          created_at?: string
+          created_by?: string | null
+          department_id: string
+          description?: string | null
+          id?: string
+          name: string
+          sort_index?: number
+          updated_at?: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          created_by?: string | null
+          department_id?: string
+          description?: string | null
+          id?: string
+          name?: string
+          sort_index?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_sub_departments_department_id_fkey"
+            columns: ["department_id"]
+            isOneToOne: false
+            referencedRelation: "crm_departments"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       custom_roles: {
         Row: {
           created_at: string | null
@@ -1131,36 +1208,45 @@ export type Database = {
           can_view_unassigned: boolean | null
           created_at: string | null
           custom_role_id: string | null
+          department_id: string | null
+          employee_id: string | null
           id: string
           locked_until: string | null
           login_attempts: number | null
           name: string
           role: Database["public"]["Enums"]["user_role"]
           status: Database["public"]["Enums"]["user_status"]
+          sub_department_id: string | null
           updated_at: string | null
         }
         Insert: {
           can_view_unassigned?: boolean | null
           created_at?: string | null
           custom_role_id?: string | null
+          department_id?: string | null
+          employee_id?: string | null
           id: string
           locked_until?: string | null
           login_attempts?: number | null
           name: string
           role?: Database["public"]["Enums"]["user_role"]
           status?: Database["public"]["Enums"]["user_status"]
+          sub_department_id?: string | null
           updated_at?: string | null
         }
         Update: {
           can_view_unassigned?: boolean | null
           created_at?: string | null
           custom_role_id?: string | null
+          department_id?: string | null
+          employee_id?: string | null
           id?: string
           locked_until?: string | null
           login_attempts?: number | null
           name?: string
           role?: Database["public"]["Enums"]["user_role"]
           status?: Database["public"]["Enums"]["user_status"]
+          sub_department_id?: string | null
           updated_at?: string | null
         }
         Relationships: [
@@ -1169,6 +1255,20 @@ export type Database = {
             columns: ["custom_role_id"]
             isOneToOne: false
             referencedRelation: "custom_roles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profiles_department_id_fkey"
+            columns: ["department_id"]
+            isOneToOne: false
+            referencedRelation: "crm_departments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "profiles_sub_department_id_fkey"
+            columns: ["sub_department_id"]
+            isOneToOne: false
+            referencedRelation: "crm_sub_departments"
             referencedColumns: ["id"]
           },
         ]

@@ -32,7 +32,9 @@ import {
   Tooltip, TooltipContent, TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { Ban, Eye, PenLine, Crown, ChevronDown, ChevronUp, Sparkles } from "lucide-react";
+import { Ban, Eye, PenLine, Crown, ChevronDown, ChevronUp, Sparkles, IdCard } from "lucide-react";
+import { DepartmentsSection } from "@/components/team/DepartmentsSection";
+import { buildEmployeeIdPreview, type CrmDepartment, type CrmSubDepartment } from "@/lib/employee-id";
 
 const roleBadge: Record<string, string> = {
   owner: "bg-destructive/20 text-destructive",
@@ -329,15 +331,33 @@ const TeamPage = () => {
   const { can } = usePermissions();
   const { data: customRoles = [] } = useCustomRoles();
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [formData, setFormData] = useState({ name: "", email: "", password: "", role: "team", customRoleId: "" });
+  const [formData, setFormData] = useState({
+    name: "",
+    email: "",
+    password: "",
+    role: "team",
+    customRoleId: "",
+    departmentId: "",
+    subDepartmentId: "",
+  });
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [roleEditId, setRoleEditId] = useState<string | null>(null);
   const [roleEditValue, setRoleEditValue] = useState<string>("");
+  const [deptAssignMember, setDeptAssignMember] = useState<{
+    id: string;
+    name: string;
+    employee_id?: string | null;
+    department_id?: string | null;
+    sub_department_id?: string | null;
+  } | null>(null);
+  const [assignDeptId, setAssignDeptId] = useState<string>("");
+  const [assignSubDeptId, setAssignSubDeptId] = useState<string>("");
 
   const canInvite = can("team", "invite");
   const canManage = can("team", "manage");
   const canViewRoles = can("roles", "view");
   const canEditRoles = profile?.role === "owner" || can("roles", "update");
+  const canManageDepartments = profile?.role === "owner" || profile?.role === "admin";
 
   if (profile && !canInvite && !canManage && !canViewRoles && profile.role !== "owner") {
     return <Navigate to="/dashboard" replace />;
@@ -351,13 +371,42 @@ const TeamPage = () => {
     },
   });
 
+  const { data: departments = [] } = useQuery({
+    queryKey: ["crm-departments"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("crm_departments")
+        .select("*")
+        .order("sort_index", { ascending: true });
+      if (error) throw error;
+      return (data || []) as CrmDepartment[];
+    },
+  });
+
+  const { data: subDepartments = [] } = useQuery({
+    queryKey: ["crm-sub-departments"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("crm_sub_departments")
+        .select("*")
+        .order("sort_index", { ascending: true });
+      if (error) throw error;
+      return (data || []) as CrmSubDepartment[];
+    },
+  });
+
   const createMember = useMutation({
     mutationFn: async () => {
       const parsed = createUserSchema.safeParse(formData);
+      const nextErrors: Record<string, string> = {};
       if (!parsed.success) {
-        const errs: Record<string, string> = {};
-        parsed.error.errors.forEach((e) => { errs[e.path[0] as string] = e.message; });
-        setFormErrors(errs);
+        parsed.error.errors.forEach((e) => { nextErrors[e.path[0] as string] = e.message; });
+      }
+      if (formData.departmentId && !formData.subDepartmentId) {
+        nextErrors.subDepartmentId = "Sub-department is required";
+      }
+      if (Object.keys(nextErrors).length > 0 || !parsed.success) {
+        setFormErrors(nextErrors);
         throw new Error("Validation failed");
       }
       setFormErrors({});
@@ -366,40 +415,64 @@ const TeamPage = () => {
         p_email: parsed.data.email,
         p_password: parsed.data.password,
         p_role: parsed.data.role,
+        p_department_id: formData.departmentId || null,
+        p_sub_department_id: formData.subDepartmentId || null,
+        p_custom_role_id: formData.customRoleId || null,
       });
 
       if (error || !userId) {
         throw new Error(error?.message || "Failed to create user");
-      }
-
-      if (formData.customRoleId) {
-        const { error: customRoleError } = await supabase
-          .from("profiles")
-          .update({ custom_role_id: formData.customRoleId, can_view_unassigned: false })
-          .eq("id", userId as string);
-        if (customRoleError) {
-          throw new Error(customRoleError.message);
-        }
-      } else {
-        const { error: visibilityError } = await supabase
-          .from("profiles")
-          .update({ can_view_unassigned: false })
-          .eq("id", userId as string);
-        if (visibilityError) {
-          throw new Error(visibilityError.message);
-        }
       }
       return { userId, name: parsed.data.name, role: parsed.data.role, email: parsed.data.email };
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["team"] });
       toast({ title: "Team member created" });
-      setFormData({ name: "", email: "", password: "", role: "team", customRoleId: "" });
+      setFormData({
+        name: "",
+        email: "",
+        password: "",
+        role: "team",
+        customRoleId: "",
+        departmentId: "",
+        subDepartmentId: "",
+      });
       setDialogOpen(false);
       logActivity({ entity: "team", entityId: data.userId as string, action: "member_created", metadata: { member_name: data.name, role: data.role, email: data.email } });
     },
     onError: (err: Error) => {
       if (err.message !== "Validation failed") toast({ title: "Failed to create user", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const assignDepartmentMut = useMutation({
+    mutationFn: async () => {
+      if (!deptAssignMember) throw new Error("No member selected");
+      if (!assignDeptId || !assignSubDeptId) throw new Error("Select both department and sub-department");
+      const { data: generatedId, error } = await supabase.rpc("assign_employee_department" as any, {
+        p_user_id: deptAssignMember.id,
+        p_department_id: assignDeptId,
+        p_sub_department_id: assignSubDeptId,
+      });
+      if (error) throw error;
+      return {
+        memberId: deptAssignMember.id,
+        memberName: deptAssignMember.name,
+        employeeId: generatedId as string | null,
+      };
+    },
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ["team"] });
+      toast({
+        title: "Department updated",
+        description: res.employeeId ? `Employee ID: ${res.employeeId}` : undefined,
+      });
+      setDeptAssignMember(null);
+      setAssignDeptId("");
+      setAssignSubDeptId("");
+    },
+    onError: (err: Error) => {
+      toast({ title: "Failed to assign department", description: err.message, variant: "destructive" });
     },
   });
 
@@ -499,8 +572,33 @@ const TeamPage = () => {
   });
 
   const updateField = (field: string, value: string) => {
-    setFormData((prev) => ({ ...prev, [field]: value }));
-    setFormErrors((prev) => { const n = { ...prev }; delete n[field]; return n; });
+    setFormData((prev) => ({
+      ...prev,
+      [field]: value,
+      ...(field === "departmentId" ? { subDepartmentId: "" } : {}),
+    }));
+    setFormErrors((prev) => {
+      const n = { ...prev };
+      delete n[field];
+      if (field === "departmentId") delete n.subDepartmentId;
+      return n;
+    });
+  };
+
+  const selectedCreateDept = departments.find((d) => d.id === formData.departmentId);
+  const filteredCreateSubDepts = subDepartments.filter((s) => s.department_id === formData.departmentId);
+  const selectedCreateSub = filteredCreateSubDepts.find((s) => s.id === formData.subDepartmentId);
+  const createIdPreview = buildEmployeeIdPreview(selectedCreateDept?.code, selectedCreateSub?.code);
+
+  const selectedAssignDept = departments.find((d) => d.id === assignDeptId);
+  const filteredAssignSubDepts = subDepartments.filter((s) => s.department_id === assignDeptId);
+  const selectedAssignSub = filteredAssignSubDepts.find((s) => s.id === assignSubDeptId);
+  const assignIdPreview = buildEmployeeIdPreview(selectedAssignDept?.code, selectedAssignSub?.code);
+
+  const openAssignDepartment = (member: any) => {
+    setDeptAssignMember(member);
+    setAssignDeptId(member.department_id || "");
+    setAssignSubDeptId(member.sub_department_id || "");
   };
 
   const getCustomRoleName = (customRoleId: string | null) => {
@@ -562,6 +660,47 @@ const TeamPage = () => {
                       </SelectContent>
                     </Select>
                   </div>
+                  {departments.length > 0 && (
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <label className="font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">Department (A–J)</label>
+                        <Select value={formData.departmentId} onValueChange={(v) => updateField("departmentId", v)}>
+                          <SelectTrigger className="border-border bg-muted/30"><SelectValue placeholder="Select dept" /></SelectTrigger>
+                          <SelectContent>
+                            {departments.map((d) => (
+                              <SelectItem key={d.id} value={d.id}>{d.code} · {d.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
+                          Sub-Department (01–10) {formData.departmentId && <span className="text-destructive">*</span>}
+                        </label>
+                        <Select
+                          value={formData.subDepartmentId}
+                          onValueChange={(v) => updateField("subDepartmentId", v)}
+                          disabled={!formData.departmentId || filteredCreateSubDepts.length === 0}
+                        >
+                          <SelectTrigger className="border-border bg-muted/30">
+                            <SelectValue placeholder={!formData.departmentId ? "Select dept first" : "Select sub-dept"} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {filteredCreateSubDepts.map((s) => (
+                              <SelectItem key={s.id} value={s.id}>{s.code} · {s.name}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        {formErrors.subDepartmentId && <p className="text-xs text-destructive">{formErrors.subDepartmentId}</p>}
+                      </div>
+                    </div>
+                  )}
+                  {createIdPreview && (
+                    <div className="flex items-center justify-between rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-xs">
+                      <span className="text-muted-foreground">Generated Employee ID Preview</span>
+                      <span className="font-mono font-semibold text-primary">{createIdPreview}</span>
+                    </div>
+                  )}
                   {customRoles.filter((r) => r.name !== "Owner").length > 0 && (
                     <div className="space-y-1.5">
                       <label className="font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">Permission Role</label>
@@ -590,7 +729,9 @@ const TeamPage = () => {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border bg-surface">
+                  <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Employee ID</th>
                   <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Name</th>
+                  <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Department</th>
                   <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">System Role</th>
                   <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Permission Role</th>
                   <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Data View</th>
@@ -602,7 +743,7 @@ const TeamPage = () => {
                 {isLoading ? (
                   Array.from({ length: 3 }).map((_, i) => (
                     <tr key={i} className="border-b border-border/50">
-                      {Array.from({ length: 6 }).map((_, j) => (
+                      {Array.from({ length: 8 }).map((_, j) => (
                         <td key={j} className="px-4 py-3"><div className="h-4 w-24 animate-pulse rounded bg-muted" /></td>
                       ))}
                     </tr>
@@ -612,10 +753,64 @@ const TeamPage = () => {
                     const isOwner = member.role === "owner";
                     const isSelf = member.id === profile?.id;
                     const customRoleName = getCustomRoleName(member.custom_role_id);
+                    const memberDept = departments.find((d) => d.id === member.department_id);
+                    const memberSubDept = subDepartments.find((s) => s.id === member.sub_department_id);
 
                     return (
                       <tr key={member.id} className="border-b border-border/50 transition-colors hover:bg-primary/[0.03]">
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          {member.employee_id ? (
+                            <span className="inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary/10 px-2 py-0.5 font-mono text-xs font-semibold text-primary">
+                              {member.employee_id}
+                            </span>
+                          ) : canManageDepartments ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-7 gap-1 px-2 text-[11px]"
+                              onClick={() => openAssignDepartment(member)}
+                            >
+                              <IdCard className="h-3 w-3" /> Assign ID
+                            </Button>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          )}
+                        </td>
                         <td className="px-4 py-3 font-medium text-foreground">{member.name}</td>
+                        <td className="px-4 py-3">
+                          {memberDept ? (
+                            <div className="flex items-center gap-1.5 text-xs">
+                              <span className="font-medium text-foreground">
+                                {memberDept.code}·{memberDept.name}
+                              </span>
+                              {memberSubDept && (
+                                <span className="text-muted-foreground">
+                                  / {memberSubDept.code}·{memberSubDept.name}
+                                </span>
+                              )}
+                              {canManageDepartments && (
+                                <button
+                                  type="button"
+                                  onClick={() => openAssignDepartment(member)}
+                                  className="ml-1 text-muted-foreground hover:text-foreground"
+                                  title="Change department (Employee ID stays immutable)"
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
+                          ) : canManageDepartments ? (
+                            <button
+                              type="button"
+                              onClick={() => openAssignDepartment(member)}
+                              className="text-xs text-primary hover:underline"
+                            >
+                              Assign Dept
+                            </button>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">Unassigned</span>
+                          )}
+                        </td>
                         <td className="px-4 py-3">
                           {roleEditId === member.id ? (
                             <Select
@@ -722,11 +917,116 @@ const TeamPage = () => {
         </TabsContent>
 
         {(profile?.role === "owner" || canViewRoles) && (
-          <TabsContent value="roles" className="mt-4">
+          <TabsContent value="roles" className="mt-4 space-y-8">
+            <DepartmentsSection
+              departments={departments}
+              subDepartments={subDepartments}
+              team={team}
+              canManageDepartments={canManageDepartments}
+            />
             <RolesSection customRoles={customRoles} canEditRoles={canEditRoles} />
           </TabsContent>
         )}
       </Tabs>
+
+      {/* Assign / Change Member Department & Sub-Department Dialog */}
+      <Dialog
+        open={Boolean(deptAssignMember)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeptAssignMember(null);
+            setAssignDeptId("");
+            setAssignSubDeptId("");
+          }
+        }}
+      >
+        <DialogContent className="border-border bg-card sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-display text-xl font-bold text-foreground">
+              {deptAssignMember?.employee_id
+                ? `Change Department · ${deptAssignMember.name}`
+                : `Assign Department & Generate ID · ${deptAssignMember?.name}`}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 pt-2">
+            {deptAssignMember?.employee_id ? (
+              <div className="rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                Existing Employee ID{" "}
+                <span className="font-mono font-semibold text-primary">{deptAssignMember.employee_id}</span>{" "}
+                is immutable and will stay unchanged after transfer.
+              </div>
+            ) : assignIdPreview ? (
+              <div className="flex items-center justify-between rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-xs">
+                <span className="text-muted-foreground">New Employee ID Preview</span>
+                <span className="font-mono font-semibold text-primary">{assignIdPreview}</span>
+              </div>
+            ) : null}
+
+            <div className="space-y-1.5">
+              <label className="font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
+                Department (A–J) <span className="text-destructive">*</span>
+              </label>
+              <Select
+                value={assignDeptId}
+                onValueChange={(v) => {
+                  setAssignDeptId(v);
+                  setAssignSubDeptId("");
+                }}
+              >
+                <SelectTrigger className="border-border bg-muted/30">
+                  <SelectValue placeholder={departments.length ? "Select department" : "Create a department first"} />
+                </SelectTrigger>
+                <SelectContent>
+                  {departments.map((d) => (
+                    <SelectItem key={d.id} value={d.id}>{d.code} · {d.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
+                Sub-Department (01–10) <span className="text-destructive">*</span>
+              </label>
+              <Select
+                value={assignSubDeptId}
+                onValueChange={setAssignSubDeptId}
+                disabled={!assignDeptId || filteredAssignSubDepts.length === 0}
+              >
+                <SelectTrigger className="border-border bg-muted/30">
+                  <SelectValue
+                    placeholder={
+                      !assignDeptId
+                        ? "Select department first"
+                        : filteredAssignSubDepts.length === 0
+                          ? "Add a sub-department under Roles & Permissions"
+                          : "Select sub-department"
+                    }
+                  />
+                </SelectTrigger>
+                <SelectContent>
+                  {filteredAssignSubDepts.map((s) => (
+                    <SelectItem key={s.id} value={s.id}>{s.code} · {s.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setDeptAssignMember(null)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => assignDepartmentMut.mutate()}
+              disabled={assignDepartmentMut.isPending || !assignDeptId || !assignSubDeptId}
+              className="gap-2"
+            >
+              {assignDepartmentMut.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              {deptAssignMember?.employee_id ? "Update Department" : "Assign & Generate ID"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

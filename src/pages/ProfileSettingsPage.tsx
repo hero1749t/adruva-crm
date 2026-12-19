@@ -125,6 +125,16 @@ export default function ProfileSettingsPage() {
             <label className="font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">Email</label>
             <Input value={user?.email || ""} disabled className="border-border bg-muted/30 opacity-60" />
           </div>
+          {profile?.employee_id && (
+            <div className="space-y-1.5">
+              <label className="font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">Employee ID</label>
+              <div>
+                <span className="inline-flex items-center rounded-md border border-primary/25 bg-primary/10 px-2.5 py-1 font-mono text-xs font-semibold text-primary">
+                  {profile.employee_id}
+                </span>
+              </div>
+            </div>
+          )}
           <div className="space-y-1.5">
             <label className="font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">Role</label>
             <div>

@@ -15,6 +15,9 @@ interface Profile {
   email?: string;
   custom_role_id?: string;
   can_view_unassigned?: boolean;
+  department_id?: string | null;
+  sub_department_id?: string | null;
+  employee_id?: string | null;
 }
 
 interface AuthContextType {
