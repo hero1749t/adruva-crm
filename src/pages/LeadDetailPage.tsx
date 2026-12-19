@@ -655,10 +655,10 @@ const LeadDetailPage = () => {
                       isFirst && "rounded-l-lg pl-4 pr-5",
                       isLast && "rounded-r-lg",
                       isCurrent
-                        ? "bg-[#2563EB] text-white shadow-[0_0_16px_rgba(37,99,235,0.35)] font-semibold"
+                        ? "bg-[#2563EB] text-white shadow-[0_0_16px_rgba(37,99,235,0.3)] font-semibold"
                         : isCompleted
-                          ? "bg-[#172554]/80 text-[#60A5FA]"
-                          : "bg-[#181C23] text-slate-400"
+                          ? "bg-blue-100 text-blue-700 dark:bg-[#172554]/80 dark:text-[#60A5FA]"
+                          : "bg-muted text-muted-foreground dark:bg-[#181C23] dark:text-slate-400"
                     )}
                   >
                     <span>{stage.label}</span>
@@ -672,13 +672,13 @@ const LeadDetailPage = () => {
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-9 gap-1.5 rounded-lg border-[#262B36] bg-[#14181F] px-3 text-xs whitespace-nowrap text-slate-200 hover:bg-[#1C2129]"
+                className="h-9 gap-1.5 rounded-lg px-3 text-xs whitespace-nowrap"
                 onClick={() => setHistoryOpen(true)}
               >
                 <History className="h-3.5 w-3.5" />
                 History
               </Button>
-              <span className="rounded-lg border border-[#262B36] bg-[#14181F] px-3 py-2 font-mono text-[11px] font-medium whitespace-nowrap text-slate-200">
+              <span className="rounded-lg border border-border bg-card px-3 py-2 font-mono text-[11px] font-medium whitespace-nowrap text-foreground">
                 Scorecard: {lead.scorecard_total ?? 0}/21
               </span>
             </div>
@@ -898,12 +898,12 @@ const LeadDetailPage = () => {
                     "flex items-center gap-3.5 rounded-xl border p-3.5",
                     isOverdue
                       ? "border-destructive/40 bg-destructive/10 text-destructive"
-                      : "border-[#F59E0B]/35 bg-[#1B1712] text-[#FBBF24]"
+                      : "border-amber-500/35 bg-amber-50 text-amber-700 dark:border-[#F59E0B]/35 dark:bg-[#1B1712] dark:text-[#FBBF24]"
                   )}
                 >
                   <div className="relative flex h-11 w-11 shrink-0 items-center justify-center">
                     <svg className="h-11 w-11 -rotate-90" viewBox="0 0 44 44">
-                      <circle cx="22" cy="22" r="18" fill="none" stroke="rgba(245,158,11,0.18)" strokeWidth="3.5" />
+                      <circle cx="22" cy="22" r="18" fill="none" stroke="rgba(245,158,11,0.2)" strokeWidth="3.5" />
                       <circle
                         cx="22"
                         cy="22"
@@ -919,10 +919,10 @@ const LeadDetailPage = () => {
                     <Clock className="absolute h-4 w-4" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="font-display text-lg font-bold leading-tight tracking-tight text-white">
+                    <p className="font-display text-lg font-bold leading-tight tracking-tight text-foreground">
                       {timer.label}
                     </p>
-                    <p className="mt-0.5 truncate text-[11px] text-[#FBBF24]/90">
+                    <p className="mt-0.5 truncate text-[11px] opacity-85">
                       {timer.tooltip}
                     </p>
                   </div>
@@ -955,7 +955,7 @@ const LeadDetailPage = () => {
                       {score} / 21 pts
                     </span>
                   </button>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#262B36]">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted dark:bg-[#262B36]">
                     <div
                       className="h-full rounded-full bg-[#2563EB] transition-all"
                       style={{ width: `${Math.max(pct, score > 0 ? 12 : 0)}%` }}

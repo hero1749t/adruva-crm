@@ -132,7 +132,7 @@ export const CommunicationLog = ({ entityType, entityId, linkedLeadId }: Communi
                 onClick={() => setType(key)}
                 className={`relative pb-2 text-xs font-medium transition-colors ${
                   isActive
-                    ? "text-white after:absolute after:bottom-0 after:left-0 after:right-0 after:h-[2px] after:bg-[#2563EB]"
+                    ? "text-foreground after:absolute after:bottom-0 after:left-0 after:right-0 after:h-[2px] after:bg-[#2563EB]"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
