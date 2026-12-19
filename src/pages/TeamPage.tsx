@@ -32,9 +32,11 @@ import {
   Tooltip, TooltipContent, TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { Ban, Eye, PenLine, Crown, ChevronDown, ChevronUp, Sparkles, IdCard } from "lucide-react";
+import { Ban, Eye, PenLine, Crown, ChevronDown, ChevronUp, Sparkles, IdCard, MessageSquare } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
 import { DepartmentsSection } from "@/components/team/DepartmentsSection";
 import { buildEmployeeIdPreview, type CrmDepartment, type CrmSubDepartment } from "@/lib/employee-id";
+import { normalizeWhatsAppPhone } from "@/lib/whatsapp-notifications";
 
 const roleBadge: Record<string, string> = {
   owner: "bg-destructive/20 text-destructive",
@@ -339,6 +341,7 @@ const TeamPage = () => {
     customRoleId: "",
     departmentId: "",
     subDepartmentId: "",
+    whatsappNumber: "",
   });
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [roleEditId, setRoleEditId] = useState<string | null>(null);
@@ -352,6 +355,14 @@ const TeamPage = () => {
   } | null>(null);
   const [assignDeptId, setAssignDeptId] = useState<string>("");
   const [assignSubDeptId, setAssignSubDeptId] = useState<string>("");
+  const [waEditMember, setWaEditMember] = useState<{
+    id: string;
+    name: string;
+    whatsapp_number?: string | null;
+    whatsapp_opt_in?: boolean;
+  } | null>(null);
+  const [waNumberInput, setWaNumberInput] = useState("");
+  const [waOptInInput, setWaOptInInput] = useState(true);
 
   const canInvite = can("team", "invite");
   const canManage = can("team", "manage");
@@ -405,6 +416,9 @@ const TeamPage = () => {
       if (formData.departmentId && !formData.subDepartmentId) {
         nextErrors.subDepartmentId = "Sub-department is required";
       }
+      if (formData.whatsappNumber.trim() && !normalizeWhatsAppPhone(formData.whatsappNumber)) {
+        nextErrors.whatsappNumber = "Enter valid 10-digit or +E.164 WhatsApp number";
+      }
       if (Object.keys(nextErrors).length > 0 || !parsed.success) {
         setFormErrors(nextErrors);
         throw new Error("Validation failed");
@@ -423,6 +437,16 @@ const TeamPage = () => {
       if (error || !userId) {
         throw new Error(error?.message || "Failed to create user");
       }
+
+      if (formData.whatsappNumber.trim()) {
+        const normalizedWa = normalizeWhatsAppPhone(formData.whatsappNumber);
+        if (normalizedWa) {
+          await supabase
+            .from("profiles")
+            .update({ whatsapp_number: normalizedWa, whatsapp_opt_in: true })
+            .eq("id", userId as string);
+        }
+      }
       return { userId, name: parsed.data.name, role: parsed.data.role, email: parsed.data.email };
     },
     onSuccess: (data) => {
@@ -436,6 +460,7 @@ const TeamPage = () => {
         customRoleId: "",
         departmentId: "",
         subDepartmentId: "",
+        whatsappNumber: "",
       });
       setDialogOpen(false);
       logActivity({ entity: "team", entityId: data.userId as string, action: "member_created", metadata: { member_name: data.name, role: data.role, email: data.email } });
@@ -473,6 +498,30 @@ const TeamPage = () => {
     },
     onError: (err: Error) => {
       toast({ title: "Failed to assign department", description: err.message, variant: "destructive" });
+    },
+  });
+
+  const saveMemberWhatsApp = useMutation({
+    mutationFn: async () => {
+      if (!waEditMember) throw new Error("No member selected");
+      const raw = waNumberInput.trim();
+      const normalized = raw ? normalizeWhatsAppPhone(raw) : null;
+      if (raw && !normalized) {
+        throw new Error("Invalid number. Use 10-digit mobile or +91XXXXXXXXXX");
+      }
+      const { error } = await supabase
+        .from("profiles")
+        .update({ whatsapp_number: normalized, whatsapp_opt_in: waOptInInput })
+        .eq("id", waEditMember.id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["team"] });
+      toast({ title: "WhatsApp alert settings updated" });
+      setWaEditMember(null);
+    },
+    onError: (err: Error) => {
+      toast({ title: "Failed to update WhatsApp", description: err.message, variant: "destructive" });
     },
   });
 
@@ -645,6 +694,11 @@ const TeamPage = () => {
                     {formErrors.email && <p className="text-xs text-destructive">{formErrors.email}</p>}
                   </div>
                   <div className="space-y-1.5">
+                    <label className="font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">WhatsApp Number</label>
+                    <Input value={formData.whatsappNumber} onChange={(e) => updateField("whatsappNumber", e.target.value)} placeholder="+919876543210 (for team alerts)" className="border-border bg-muted/30 font-mono text-xs" />
+                    {formErrors.whatsappNumber && <p className="text-xs text-destructive">{formErrors.whatsappNumber}</p>}
+                  </div>
+                  <div className="space-y-1.5">
                     <label className="font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">Password <span className="text-destructive">*</span></label>
                     <Input type="password" value={formData.password} onChange={(e) => updateField("password", e.target.value)} placeholder="Min 8 characters" className="border-border bg-muted/30" />
                     {formErrors.password && <p className="text-xs text-destructive">{formErrors.password}</p>}
@@ -731,6 +785,7 @@ const TeamPage = () => {
                 <tr className="border-b border-border bg-surface">
                   <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Employee ID</th>
                   <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Name</th>
+                  <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">WhatsApp</th>
                   <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Department</th>
                   <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">System Role</th>
                   <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Permission Role</th>
@@ -743,7 +798,7 @@ const TeamPage = () => {
                 {isLoading ? (
                   Array.from({ length: 3 }).map((_, i) => (
                     <tr key={i} className="border-b border-border/50">
-                      {Array.from({ length: 8 }).map((_, j) => (
+                      {Array.from({ length: 9 }).map((_, j) => (
                         <td key={j} className="px-4 py-3"><div className="h-4 w-24 animate-pulse rounded bg-muted" /></td>
                       ))}
                     </tr>
@@ -777,6 +832,43 @@ const TeamPage = () => {
                           )}
                         </td>
                         <td className="px-4 py-3 font-medium text-foreground">{member.name}</td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          {member.whatsapp_number ? (
+                            <button
+                              type="button"
+                              disabled={!canManageDepartments}
+                              onClick={() => {
+                                setWaEditMember(member);
+                                setWaNumberInput(member.whatsapp_number || "");
+                                setWaOptInInput(member.whatsapp_opt_in ?? true);
+                              }}
+                              className={cn(
+                                "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px]",
+                                member.whatsapp_opt_in !== false
+                                  ? "border-green-500/25 bg-green-500/10 text-green-600 dark:text-green-400"
+                                  : "border-border bg-muted/40 text-muted-foreground line-through"
+                              )}
+                              title="Click to edit WhatsApp alerts"
+                            >
+                              <MessageSquare className="h-3 w-3" />
+                              {member.whatsapp_number}
+                            </button>
+                          ) : canManageDepartments ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setWaEditMember(member);
+                                setWaNumberInput("");
+                                setWaOptInInput(true);
+                              }}
+                              className="text-xs text-muted-foreground hover:text-primary hover:underline"
+                            >
+                              + Add WhatsApp
+                            </button>
+                          ) : (
+                            <span className="text-xs text-muted-foreground">—</span>
+                          )}
+                        </td>
                         <td className="px-4 py-3">
                           {memberDept ? (
                             <div className="flex items-center gap-1.5 text-xs">
@@ -1023,6 +1115,49 @@ const TeamPage = () => {
             >
               {assignDepartmentMut.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
               {deptAssignMember?.employee_id ? "Update Department" : "Assign & Generate ID"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit Employee WhatsApp Dialog */}
+      <Dialog open={Boolean(waEditMember)} onOpenChange={(open) => !open && setWaEditMember(null)}>
+        <DialogContent className="border-border bg-card sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="font-display text-xl font-bold text-foreground">
+              WhatsApp Alerts · {waEditMember?.name}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 pt-2">
+            <div className="space-y-1.5">
+              <label className="font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
+                WhatsApp Number
+              </label>
+              <Input
+                value={waNumberInput}
+                onChange={(e) => setWaNumberInput(e.target.value)}
+                placeholder="+919876543210 or 10-digit mobile"
+                className="border-border bg-muted/30 font-mono text-xs"
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Leave empty to disable WhatsApp notifications for this user.
+              </p>
+            </div>
+            <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 px-3 py-2.5">
+              <div>
+                <p className="text-xs font-medium text-foreground">Receive WhatsApp Alerts</p>
+                <p className="text-[11px] text-muted-foreground">Lead assignments, due tasks, overdue &amp; documents</p>
+              </div>
+              <Switch checked={waOptInInput} onCheckedChange={setWaOptInInput} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setWaEditMember(null)}>
+              Cancel
+            </Button>
+            <Button onClick={() => saveMemberWhatsApp.mutate()} disabled={saveMemberWhatsApp.isPending} className="gap-2">
+              {saveMemberWhatsApp.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              Save
             </Button>
           </DialogFooter>
         </DialogContent>

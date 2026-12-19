@@ -1,0 +1,16 @@
+{
+  "name": "adruva-whatsapp-gateway",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Persistent single-session whatsapp-web.js gateway for Adruva CRM team notifications",
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
+    "dotenv": "^16.4.7",
+    "qrcode": "^1.5.4",
+    "whatsapp-web.js": "^1.27.0"
+  }
+}

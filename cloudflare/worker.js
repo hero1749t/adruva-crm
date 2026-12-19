@@ -1296,6 +1296,141 @@ async function handleDriveFileDelete(request, env, url) {
   return jsonResponse(request, 200, { ok: true, trashed: fileId });
 }
 
+function normalizeWhatsAppPhoneInput(raw) {
+  const clean = String(raw || "").trim().replace(/[\s\-()]/g, "");
+  if (!clean) return null;
+  if (/^\+[1-9][0-9]{7,14}$/.test(clean)) return clean;
+  const digits = clean.replace(/[^0-9]/g, "");
+  if (/^0[6-9][0-9]{9}$/.test(digits)) return `+91${digits.slice(1)}`;
+  if (/^[6-9][0-9]{9}$/.test(digits)) return `+91${digits}`;
+  if (/^[1-9][0-9]{10,14}$/.test(digits)) return `+${digits}`;
+  return null;
+}
+
+async function requireWhatsAppAdmin(request, env) {
+  const authHeader = request.headers.get("authorization") || "";
+  const caller = await verifyCaller(env, authHeader);
+  if (!caller.ok) return { ok: false, response: jsonResponse(request, caller.status, { error: caller.error }) };
+  if (caller.profile.role !== "owner" && caller.profile.role !== "admin") {
+    return {
+      ok: false,
+      response: jsonResponse(request, 403, { error: "Only owners and admins can manage WhatsApp notifications" }),
+    };
+  }
+  return { ok: true, caller, authHeader };
+}
+
+async function handleWhatsAppStatus(request, env) {
+  const gate = await requireWhatsAppAdmin(request, env);
+  if (!gate.ok) return gate.response;
+
+  const [stateResp, outboxResp] = await Promise.all([
+    supabaseServiceRest(env, gate.authHeader, "whatsapp_gateway_state?id=eq.1&select=*"),
+    supabaseServiceRest(
+      env,
+      gate.authHeader,
+      "whatsapp_outbox?order=created_at.desc&limit=20&select=id,user_id,phone,event_type,title,message,status,attempts,error_message,sent_at,created_at"
+    ),
+  ]);
+
+  const stateRows = stateResp.ok ? await stateResp.json().catch(() => []) : [];
+  const outboxRows = outboxResp.ok ? await outboxResp.json().catch(() => []) : [];
+  const state = stateRows?.[0] || {
+    status: "disconnected",
+    qr_data_url: null,
+    connected_phone: null,
+    connected_name: null,
+    last_heartbeat_at: null,
+    last_error: null,
+    logout_requested: false,
+    reconnect_requested: false,
+  };
+
+  const heartbeatMs = state.last_heartbeat_at ? Date.parse(state.last_heartbeat_at) : 0;
+  const gatewayOnline = Boolean(heartbeatMs && Date.now() - heartbeatMs < 90_000);
+
+  return jsonResponse(request, 200, {
+    gatewayOnline,
+    state,
+    recentOutbox: outboxRows || [],
+  });
+}
+
+async function handleWhatsAppTest(request, env) {
+  const gate = await requireWhatsAppAdmin(request, env);
+  if (!gate.ok) return gate.response;
+
+  const body = await request.json().catch(() => ({}));
+  let targetPhone = normalizeWhatsAppPhoneInput(body.phone);
+
+  if (!targetPhone) {
+    const profResp = await supabaseServiceRest(
+      env,
+      gate.authHeader,
+      `profiles?id=eq.${encodeURIComponent(gate.caller.profile.id)}&select=whatsapp_number`
+    );
+    const profRows = profResp.ok ? await profResp.json().catch(() => []) : [];
+    targetPhone = normalizeWhatsAppPhoneInput(profRows?.[0]?.whatsapp_number);
+  }
+
+  if (!targetPhone) {
+    return jsonResponse(request, 400, {
+      error: "Enter a test WhatsApp number or save your WhatsApp number in Team / Profile first.",
+    });
+  }
+
+  const title = String(body.title || "WhatsApp Test Alert").trim();
+  const message = String(
+    body.message ||
+      `Hello ${gate.caller.profile.name}, persistent WhatsApp notifications are active on Adruva CRM.`
+  ).trim();
+
+  const insertResp = await supabaseServiceRest(env, gate.authHeader, "whatsapp_outbox", {
+    method: "POST",
+    headers: { Prefer: "return=representation" },
+    body: JSON.stringify({
+      user_id: gate.caller.profile.id,
+      phone: targetPhone,
+      event_type: "test",
+      title,
+      message,
+      entity_url: "/integrations",
+      status: "pending",
+    }),
+  });
+
+  const rows = insertResp.ok ? await insertResp.json().catch(() => []) : null;
+  if (!insertResp.ok) {
+    const err = await insertResp.text().catch(() => "Failed queueing test message");
+    return jsonResponse(request, 502, { error: err });
+  }
+
+  return jsonResponse(request, 200, { ok: true, queued: rows?.[0] || null, phone: targetPhone });
+}
+
+async function handleWhatsAppControl(request, env, action) {
+  const gate = await requireWhatsAppAdmin(request, env);
+  if (!gate.ok) return gate.response;
+
+  const patch =
+    action === "logout"
+      ? { logout_requested: true, reconnect_requested: false, updated_at: new Date().toISOString() }
+      : { reconnect_requested: true, logout_requested: false, updated_at: new Date().toISOString() };
+
+  const resp = await supabaseServiceRest(env, gate.authHeader, "whatsapp_gateway_state?id=eq.1", {
+    method: "PATCH",
+    headers: { Prefer: "return=representation" },
+    body: JSON.stringify(patch),
+  });
+
+  if (!resp.ok) {
+    const err = await resp.text().catch(() => "Failed updating gateway control state");
+    return jsonResponse(request, 502, { error: err });
+  }
+
+  return jsonResponse(request, 200, { ok: true, action });
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") {
@@ -1351,6 +1486,18 @@ export default {
       }
       if (url.pathname === "/api/drive/file" && request.method === "DELETE") {
         return handleDriveFileDelete(request, env, url);
+      }
+      if (url.pathname === "/api/whatsapp/status" && request.method === "GET") {
+        return handleWhatsAppStatus(request, env);
+      }
+      if (url.pathname === "/api/whatsapp/test" && request.method === "POST") {
+        return handleWhatsAppTest(request, env);
+      }
+      if (url.pathname === "/api/whatsapp/reconnect" && request.method === "POST") {
+        return handleWhatsAppControl(request, env, "reconnect");
+      }
+      if (url.pathname === "/api/whatsapp/logout" && request.method === "POST") {
+        return handleWhatsAppControl(request, env, "logout");
       }
       if (env.ASSETS) {
         return env.ASSETS.fetch(request);

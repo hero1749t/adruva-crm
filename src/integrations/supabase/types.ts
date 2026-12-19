@@ -1051,6 +1051,9 @@ export type Database = {
           overdue: boolean
           updated_at: string
           user_id: string
+          whatsapp_assignments: boolean
+          whatsapp_documents: boolean
+          whatsapp_enabled: boolean
         }
         Insert: {
           created_at?: string
@@ -1060,6 +1063,9 @@ export type Database = {
           overdue?: boolean
           updated_at?: string
           user_id: string
+          whatsapp_assignments?: boolean
+          whatsapp_documents?: boolean
+          whatsapp_enabled?: boolean
         }
         Update: {
           created_at?: string
@@ -1069,6 +1075,9 @@ export type Database = {
           overdue?: boolean
           updated_at?: string
           user_id?: string
+          whatsapp_assignments?: boolean
+          whatsapp_documents?: boolean
+          whatsapp_enabled?: boolean
         }
         Relationships: []
       }
@@ -1218,6 +1227,8 @@ export type Database = {
           status: Database["public"]["Enums"]["user_status"]
           sub_department_id: string | null
           updated_at: string | null
+          whatsapp_number: string | null
+          whatsapp_opt_in: boolean
         }
         Insert: {
           can_view_unassigned?: boolean | null
@@ -1233,6 +1244,8 @@ export type Database = {
           status?: Database["public"]["Enums"]["user_status"]
           sub_department_id?: string | null
           updated_at?: string | null
+          whatsapp_number?: string | null
+          whatsapp_opt_in?: boolean
         }
         Update: {
           can_view_unassigned?: boolean | null
@@ -1248,6 +1261,8 @@ export type Database = {
           status?: Database["public"]["Enums"]["user_status"]
           sub_department_id?: string | null
           updated_at?: string | null
+          whatsapp_number?: string | null
+          whatsapp_opt_in?: boolean
         }
         Relationships: [
           {

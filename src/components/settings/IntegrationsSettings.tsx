@@ -15,6 +15,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { GoogleDriveIntegrationCard } from "@/components/settings/GoogleDriveIntegrationCard";
+import { WhatsAppGatewayCard } from "@/components/settings/WhatsAppGatewayCard";
 import {
   Dialog,
   DialogContent,
@@ -181,6 +182,7 @@ export function IntegrationsSettings() {
   return (
     <div className="space-y-6">
       <GoogleDriveIntegrationCard />
+      <WhatsAppGatewayCard />
 
       <div className="flex items-center justify-between">
         <div>

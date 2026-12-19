@@ -18,6 +18,8 @@ interface Profile {
   department_id?: string | null;
   sub_department_id?: string | null;
   employee_id?: string | null;
+  whatsapp_number?: string | null;
+  whatsapp_opt_in?: boolean;
 }
 
 interface AuthContextType {

@@ -5,9 +5,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { User, Lock, Save, Loader2, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { z } from "zod";
+import { normalizeWhatsAppPhone } from "@/lib/whatsapp-notifications";
 
 const nameSchema = z.string().trim().min(1, "Name is required").max(100, "Name too long");
 const passwordSchema = z.object({
@@ -26,6 +28,9 @@ export default function ProfileSettingsPage() {
 
   const [name, setName] = useState(profile?.name || "");
   const [nameError, setNameError] = useState("");
+  const [whatsappNumber, setWhatsappNumber] = useState(profile?.whatsapp_number || "");
+  const [whatsappOptIn, setWhatsappOptIn] = useState(profile?.whatsapp_opt_in ?? true);
+  const [waError, setWaError] = useState("");
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -41,10 +46,21 @@ export default function ProfileSettingsPage() {
         setNameError(parsed.error.errors[0].message);
         throw new Error("Validation failed");
       }
+      const rawWa = whatsappNumber.trim();
+      const normalizedWa = rawWa ? normalizeWhatsAppPhone(rawWa) : null;
+      if (rawWa && !normalizedWa) {
+        setWaError("Enter a 10-digit mobile or E.164 number like +919876543210");
+        throw new Error("Validation failed");
+      }
       setNameError("");
+      setWaError("");
       const { error } = await supabase
         .from("profiles")
-        .update({ name: parsed.data })
+        .update({
+          name: parsed.data,
+          whatsapp_number: normalizedWa,
+          whatsapp_opt_in: whatsappOptIn,
+        })
         .eq("id", profile!.id);
       if (error) throw error;
     },
@@ -154,14 +170,38 @@ export default function ProfileSettingsPage() {
             />
             {nameError && <p className="text-xs text-destructive">{nameError}</p>}
           </div>
+          <div className="space-y-1.5">
+            <label className="font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
+              WhatsApp Number (for team alerts)
+            </label>
+            <Input
+              value={whatsappNumber}
+              onChange={(e) => { setWhatsappNumber(e.target.value); setWaError(""); }}
+              placeholder="+919876543210 or 10-digit mobile"
+              className="border-border bg-muted/30 font-mono text-xs"
+            />
+            {waError && <p className="text-xs text-destructive">{waError}</p>}
+          </div>
+          <div className="flex items-center justify-between rounded-lg border border-border bg-muted/20 px-3 py-2.5">
+            <div>
+              <p className="text-xs font-medium text-foreground">Receive WhatsApp Notifications</p>
+              <p className="text-[11px] text-muted-foreground">Lead assignments, tasks, overdue &amp; documents</p>
+            </div>
+            <Switch checked={whatsappOptIn} onCheckedChange={setWhatsappOptIn} />
+          </div>
           <Button
             size="sm"
             className="gap-2"
             onClick={() => updateName.mutate()}
-            disabled={updateName.isPending || name === profile?.name}
+            disabled={
+              updateName.isPending ||
+              (name === profile?.name &&
+                whatsappNumber === (profile?.whatsapp_number || "") &&
+                whatsappOptIn === (profile?.whatsapp_opt_in ?? true))
+            }
           >
             {updateName.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-            Save Name
+            Save Profile
           </Button>
         </CardContent>
       </Card>

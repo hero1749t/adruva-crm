@@ -1,0 +1,17 @@
+services:
+  whatsapp-gateway:
+    build: .
+    container_name: adruva-whatsapp-gateway
+    restart: unless-stopped
+    init: true
+    shm_size: "512mb"
+    env_file:
+      - .env
+    environment:
+      WWEBJS_DATA_PATH: /data/wwebjs_auth
+      WHATSAPP_CLIENT_ID: adruva-main
+    volumes:
+      - wwebjs_auth:/data/wwebjs_auth
+
+volumes:
+  wwebjs_auth:
