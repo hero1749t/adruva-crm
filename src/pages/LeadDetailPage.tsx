@@ -824,6 +824,7 @@ const LeadDetailPage = () => {
                 <Button
                   type="button"
                   size="sm"
+                  disabled={lead.status === "new_lead"}
                   variant={lead.status === "in_progress" || lead.status === "contacted" ? "default" : "outline"}
                   className="h-7 gap-1 px-2.5 text-xs"
                   onClick={() => setLeadTaskDialogOpen(true)}
@@ -834,7 +835,9 @@ const LeadDetailPage = () => {
             </div>
             {leadTasks.length === 0 ? (
               <p className="text-xs text-muted-foreground">
-                No call or follow-up tasks assigned yet. Use “Assign Task / Call” during Contacted or In Progress to assign a team member.
+                {lead.status === "new_lead"
+                  ? "Accept this lead first to assign call or follow-up tasks."
+                  : "No call or follow-up tasks assigned yet. Use “Assign Task / Call” during Contacted or In Progress to assign a team member."}
               </p>
             ) : (
               <div className="space-y-2">
@@ -898,7 +901,7 @@ const LeadDetailPage = () => {
           <div className="rounded-xl border border-border bg-card p-4 space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">
-                Qualification & Evidence
+                Pre-Call Research & Sales Review
               </h2>
               {canManageLead && (
                 <Button
@@ -1067,38 +1070,41 @@ const LeadDetailPage = () => {
               );
             })()}
 
-            {/* Stage Evidence & Documents Strip */}
-            {funnelEvidenceDocs.length > 0 && (
-              <div className="mb-5 rounded-xl border border-border/70 bg-muted/20 p-3">
-                <div className="mb-2 flex items-center justify-between">
-                  <span className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">
-                    Stage Evidence & Uploaded Proof ({funnelEvidenceDocs.length})
-                  </span>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {funnelEvidenceDocs.map((doc) => (
-                    <button
-                      key={doc.id}
-                      type="button"
-                      onClick={() => openOrDownloadCrmDocument(doc).catch(() => toast({ title: "Could not open file", variant: "destructive" }))}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs hover:border-primary/50 hover:bg-primary/5"
-                    >
-                      {doc.category === "outreach_evidence" || doc.category === "response_evidence" ? (
+            {/* Stage Evidence & Uploaded Proof (only shown once Contacted / In Progress / Won / Lost) */}
+            {(() => {
+              const showStageEvidence = ["contacted", "in_progress", "lead_won", "lead_lost"].includes(lead.status);
+              const stageProofDocs = funnelEvidenceDocs.filter(
+                (doc) => doc.category === "outreach_evidence" || doc.category === "response_evidence"
+              );
+              if (!showStageEvidence || stageProofDocs.length === 0) return null;
+              return (
+                <div className="mb-5 rounded-xl border border-border/70 bg-muted/20 p-3">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">
+                      Stage Evidence & Uploaded Proof ({stageProofDocs.length})
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {stageProofDocs.map((doc) => (
+                      <button
+                        key={doc.id}
+                        type="button"
+                        onClick={() => openOrDownloadCrmDocument(doc).catch(() => toast({ title: "Could not open file", variant: "destructive" }))}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs hover:border-primary/50 hover:bg-primary/5"
+                      >
                         <ImagePlus className="h-3.5 w-3.5 text-sky-400" />
-                      ) : (
-                        <FileText className="h-3.5 w-3.5 text-primary" />
-                      )}
-                      <span className="font-mono text-[10px] uppercase text-muted-foreground">
-                        {getCategoryLabel(doc.category)}
-                      </span>
-                      <span className="max-w-[160px] truncate font-medium text-foreground">
-                        {doc.file_name}
-                      </span>
-                    </button>
-                  ))}
+                        <span className="font-mono text-[10px] uppercase text-muted-foreground">
+                          {getCategoryLabel(doc.category)}
+                        </span>
+                        <span className="max-w-[160px] truncate font-medium text-foreground">
+                          {doc.file_name}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             {/* Funnel Stage History */}
             <h3 className="mb-3 font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
