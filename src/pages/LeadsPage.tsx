@@ -1108,7 +1108,7 @@ const LeadsPage = () => {
                                 sendStatusEmail({ entity: "lead", entityName: lead.name, oldStatus, newStatus: v, assignedTo: lead.assigned_to });
                               }}
                             >
-                              <SelectTrigger className={`h-7 w-[140px] border-none px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider ${statusConf.color}`}>
+                              <SelectTrigger className={`h-7 w-[132px] border-none px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider whitespace-nowrap ${statusConf.color}`}>
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
@@ -1120,13 +1120,13 @@ const LeadsPage = () => {
                               </SelectContent>
                             </Select>
                           ) : (
-                            <span className={`inline-block rounded-full px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-wider ${statusConf.color}`}>
+                            <span className={`inline-block rounded-full px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-wider whitespace-nowrap ${statusConf.color}`}>
                               {statusConf.label}
                             </span>
                           )}
 
                           {lead.sub_status && lead.sub_status !== "none" && (
-                            <span className={cn("inline-block rounded-full px-2 py-0.5 font-mono text-[9px] font-medium", getLeadSubStatusConfig(lead.sub_status).color)}>
+                            <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[9px] font-medium whitespace-nowrap", getLeadSubStatusConfig(lead.sub_status).color)}>
                               {getLeadSubStatusConfig(lead.sub_status).label}
                             </span>
                           )}
@@ -1137,7 +1137,7 @@ const LeadsPage = () => {
                             <button
                               type="button"
                               onClick={() => updateLead.mutate({ leadId: lead.id, updates: { status: "accepted" as any } })}
-                              className="rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-500 hover:bg-emerald-500/25"
+                              className="inline-flex items-center rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 font-mono text-[10px] font-semibold whitespace-nowrap text-emerald-500 transition-colors hover:bg-emerald-500/25"
                             >
                               Accept
                             </button>
@@ -1146,7 +1146,7 @@ const LeadsPage = () => {
                               onClick={() =>
                                 setPendingRejectLeads([{ id: lead.id, name: lead.name, status: lead.status, assigned_to: lead.assigned_to }])
                               }
-                              className="rounded-md border border-red-500/40 bg-red-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-red-500 hover:bg-red-500/25"
+                              className="inline-flex items-center rounded-md border border-red-500/40 bg-red-500/15 px-2.5 py-1 font-mono text-[10px] font-semibold whitespace-nowrap text-red-500 transition-colors hover:bg-red-500/25"
                             >
                               Reject
                             </button>
@@ -1156,24 +1156,25 @@ const LeadsPage = () => {
                           <button
                             type="button"
                             onClick={() => setEvidenceModal({ mode: "outreach", lead })}
-                            className="rounded-md border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-500 hover:bg-sky-500/25"
+                            className="inline-flex w-fit items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 font-mono text-[10px] font-semibold whitespace-nowrap text-sky-400 transition-colors hover:bg-sky-500/25"
+                            title="Upload outreach proof screenshots to mark Contacted"
                           >
                             + Upload Proof → Contacted
                           </button>
                         )}
                         {lead.status === "contacted" && canManageLead && (
-                          <div className="flex flex-wrap items-center gap-1">
+                          <div className="flex flex-nowrap items-center gap-1">
                             <button
                               type="button"
                               onClick={() => setEvidenceModal({ mode: "schedule_followup", lead })}
-                              className="rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-500 hover:bg-amber-500/25"
+                              className="inline-flex items-center rounded-md border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 font-mono text-[10px] font-semibold whitespace-nowrap text-amber-500 transition-colors hover:bg-amber-500/25"
                             >
                               Schedule
                             </button>
                             <button
                               type="button"
                               onClick={() => setEvidenceModal({ mode: "response", lead })}
-                              className="rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-500 hover:bg-emerald-500/25"
+                              className="inline-flex items-center rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 font-mono text-[10px] font-semibold whitespace-nowrap text-emerald-500 transition-colors hover:bg-emerald-500/25"
                             >
                               Responded → In Progress
                             </button>
