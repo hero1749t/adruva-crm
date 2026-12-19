@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Plus, Trash2, Eye, EyeOff, Loader2, Check, X, Power, PowerOff,
-  Globe, MessageSquare, BarChart3, CreditCard, Search, Zap, Mail,
+  Globe, MessageSquare, BarChart3, CreditCard, Search, Zap, Mail, HardDrive,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/contexts/AuthContext";
@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/dialog";
 
 const PROVIDERS = [
+  { value: "google_drive", label: "Google Drive (OAuth)", icon: HardDrive, color: "text-emerald-500" },
   { value: "resend", label: "Resend (Email)", icon: Mail, color: "text-rose-500" },
   { value: "whatsapp", label: "WhatsApp Business", icon: MessageSquare, color: "text-green-500" },
   { value: "google_ads", label: "Google Ads", icon: BarChart3, color: "text-blue-500" },
@@ -228,29 +229,50 @@ export function IntegrationsSettings() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="sm:col-span-2">
-              <label className="text-xs font-medium text-muted-foreground">API Key / Token</label>
-              <Input
-                type="password"
-                value={newApiKey}
-                onChange={(e) => setNewApiKey(e.target.value)}
-                placeholder={newProvider === "resend" ? "Paste Resend API key (re_...)" : "Paste your API key here"}
-                className="mt-1 h-9 border-border bg-muted/30 font-mono text-xs"
-              />
-            </div>
+            {newProvider === "google_drive" ? (
+              <div className="sm:col-span-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-xs text-foreground">
+                  Google Drive uses OAuth & folder rules configured in the <strong>Google Drive Storage & Auto-Folders</strong> panel above.
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="shrink-0 text-xs"
+                  onClick={() => {
+                    setShowNew(false);
+                    document.getElementById("google-drive-setup")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  }}
+                >
+                  Open Google Drive Setup ↑
+                </Button>
+              </div>
+            ) : (
+              <div className="sm:col-span-2">
+                <label className="text-xs font-medium text-muted-foreground">API Key / Token</label>
+                <Input
+                  type="password"
+                  value={newApiKey}
+                  onChange={(e) => setNewApiKey(e.target.value)}
+                  placeholder={newProvider === "resend" ? "Paste Resend API key (re_...)" : "Paste your API key here"}
+                  className="mt-1 h-9 border-border bg-muted/30 font-mono text-xs"
+                />
+              </div>
+            )}
           </div>
           <div className="flex gap-2 justify-end">
             <Button variant="ghost" size="sm" onClick={() => { setShowNew(false); setNewName(""); setNewApiKey(""); }}>
               Cancel
             </Button>
-            <Button
-              size="sm"
-              onClick={() => newName.trim() && newApiKey.trim() && createIntegration.mutate()}
-              disabled={!newName.trim() || !newApiKey.trim() || createIntegration.isPending}
-            >
-              {createIntegration.isPending && <Loader2 className="h-4 w-4 animate-spin mr-1" />}
-              Save Integration
-            </Button>
+            {newProvider !== "google_drive" && (
+              <Button
+                size="sm"
+                onClick={() => newName.trim() && newApiKey.trim() && createIntegration.mutate()}
+                disabled={!newName.trim() || !newApiKey.trim() || createIntegration.isPending}
+              >
+                {createIntegration.isPending && <Loader2 className="h-4 w-4 animate-spin mr-1" />}
+                Save Integration
+              </Button>
+            )}
           </div>
         </div>
       )}

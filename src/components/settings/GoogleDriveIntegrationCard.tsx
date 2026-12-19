@@ -346,7 +346,7 @@ export function GoogleDriveIntegrationCard() {
   }
 
   return (
-    <div className="rounded-xl border border-border bg-card p-5 space-y-5">
+    <div id="google-drive-setup" className="rounded-xl border border-border bg-card p-5 space-y-5">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
