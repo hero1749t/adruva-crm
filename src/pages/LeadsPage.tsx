@@ -1,8 +1,13 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Search, Plus, Download, Upload, ChevronLeft, ChevronRight, Trash2, UserPlus, X, ArrowUpDown, LayoutGrid, List, CalendarCheck, FileText, UserX } from "lucide-react";
+import { Search, Plus, Download, Upload, ChevronLeft, ChevronRight, Trash2, UserPlus, X, ArrowUpDown, LayoutGrid, List, CalendarCheck, FileText, UserX, SlidersHorizontal, User } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -94,6 +99,13 @@ const LeadsPage = () => {
   const [assignedFilter, setAssignedFilter] = useState<string>(searchParams.get("assigned") || "all");
   const [dateFilter, setDateFilter] = useState<string>(searchParams.get("date") || "all");
   const [timerFilter, setTimerFilter] = useState<string>(searchParams.get("timer") || "all");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [draftStatus, setDraftStatus] = useState<string>(validInitialStatus);
+  const [draftPriority, setDraftPriority] = useState<string>(searchParams.get("priority") || "all");
+  const [draftAssigned, setDraftAssigned] = useState<string>(searchParams.get("assigned") || "all");
+  const [draftDate, setDraftDate] = useState<string>(searchParams.get("date") || "all");
+  const [draftSubStatus, setDraftSubStatus] = useState<string>(searchParams.get("sub_status") || "all");
+  const [draftTimer, setDraftTimer] = useState<string>(searchParams.get("timer") || "all");
   const [evidenceModal, setEvidenceModal] = useState<{ mode: LeadEvidenceDialogMode; lead: any } | null>(null);
   const [page, setPage] = useState(1);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -786,8 +798,8 @@ const LeadsPage = () => {
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative w-full sm:w-64">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="relative w-full sm:w-72">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             placeholder="Search name, email, phone..."
@@ -796,78 +808,211 @@ const LeadsPage = () => {
             className="h-9 border-border bg-muted/30 pl-9 text-sm"
           />
         </div>
-        <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(1); }}>
-          <SelectTrigger className="h-9 w-40 border-border bg-muted/30 text-sm">
-            <SelectValue placeholder="All Status" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Status</SelectItem>
-            {Object.entries(LEAD_STATUS_CONFIG)
-              .filter(([key]) => key !== "rejected")
-              .map(([key, config]) => (
-                <SelectItem key={key} value={key}>{config.label}</SelectItem>
-              ))}
-          </SelectContent>
-        </Select>
-        <Select value={priorityFilter} onValueChange={(v) => { setPriorityFilter(v); setPage(1); }}>
-          <SelectTrigger className="h-9 w-40 border-border bg-muted/30 text-sm">
-            <SelectValue placeholder="All Priority" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Priority</SelectItem>
-            <SelectItem value="unset">Unset</SelectItem>
-            {PRIORITY_TIER_OPTIONS.map((t) => (
-              <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {showAssignedFilter && (
-          <Select value={assignedFilter} onValueChange={(v) => { setAssignedFilter(v); setPage(1); }}>
-            <SelectTrigger className="h-9 w-44 border-border bg-muted/30 text-sm">
-              <SelectValue placeholder="All Assigned" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Assigned</SelectItem>
-              <SelectItem value="unassigned">Unassigned</SelectItem>
-              {teamMembers.map((m) => (
-                <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-        <Select value={dateFilter} onValueChange={(v) => { setDateFilter(v); setPage(1); }}>
-          <SelectTrigger className="h-9 w-40 border-border bg-muted/30 text-sm">
-            <SelectValue placeholder="All Time" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Time</SelectItem>
-            <SelectItem value="today">Today</SelectItem>
-            <SelectItem value="yesterday">Yesterday</SelectItem>
-            <SelectItem value="this_month">This Month</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select value={subStatusFilter} onValueChange={(v) => { setSubStatusFilter(v); setPage(1); }}>
-          <SelectTrigger className="h-9 w-44 border-border bg-muted/30 text-sm">
-            <SelectValue placeholder="All Sub-Status" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Sub-Status</SelectItem>
-            {Object.entries(LEAD_SUB_STATUS_CONFIG).map(([key, cfg]) => (
-              <SelectItem key={key} value={key}>{cfg.label}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={timerFilter} onValueChange={(v) => { setTimerFilter(v); setPage(1); }}>
-          <SelectTrigger className="h-9 w-44 border-border bg-muted/30 text-sm">
-            <SelectValue placeholder="All Timers" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Timers</SelectItem>
-            <SelectItem value="overdue">Overdue Timers</SelectItem>
-            <SelectItem value="due_today">SLA Due Today</SelectItem>
-            <SelectItem value="pending_acceptance">Pending Acceptance</SelectItem>
-          </SelectContent>
-        </Select>
+
+        <div className="flex items-center gap-2">
+          {profile?.id && (
+            <Button
+              type="button"
+              size="sm"
+              variant={assignedFilter === profile.id ? "default" : "outline"}
+              className={cn(
+                "h-9 gap-1.5 rounded-lg px-3 text-xs font-medium",
+                assignedFilter === profile.id
+                  ? "bg-amber-500 text-white hover:bg-amber-600"
+                  : "border-amber-500/40 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20"
+              )}
+              onClick={() => {
+                setAssignedFilter((prev) => (prev === profile.id ? "all" : profile.id));
+                setPage(1);
+              }}
+            >
+              <User className="h-3.5 w-3.5" />
+              My Leads
+            </Button>
+          )}
+
+          <Popover
+            open={filtersOpen}
+            onOpenChange={(open) => {
+              if (open) {
+                setDraftStatus(statusFilter);
+                setDraftPriority(priorityFilter);
+                setDraftAssigned(assignedFilter);
+                setDraftDate(dateFilter);
+                setDraftSubStatus(subStatusFilter);
+                setDraftTimer(timerFilter);
+              }
+              setFiltersOpen(open);
+            }}
+          >
+            <PopoverTrigger asChild>
+              <Button variant="outline" size="sm" className="h-9 gap-1.5 rounded-lg px-3 text-xs font-medium">
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                Filters
+                {(() => {
+                  const activeCount = [
+                    statusFilter !== "all",
+                    priorityFilter !== "all",
+                    assignedFilter !== "all",
+                    dateFilter !== "all",
+                    subStatusFilter !== "all",
+                    timerFilter !== "all",
+                  ].filter(Boolean).length;
+                  return activeCount > 0 ? (
+                    <span className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold text-primary-foreground">
+                      {activeCount}
+                    </span>
+                  ) : null;
+                })()}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-[340px] border-border bg-card p-4 shadow-xl sm:w-[400px]">
+              <div className="mb-3 flex items-center justify-between">
+                <p className="text-sm font-semibold text-foreground">Filter Leads</p>
+                <span className="font-mono text-[10px] text-muted-foreground">6 filters grouped</span>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Status</label>
+                  <Select value={draftStatus} onValueChange={setDraftStatus}>
+                    <SelectTrigger className="h-9 border-border bg-muted/30 text-xs">
+                      <SelectValue placeholder="All Status" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Status</SelectItem>
+                      {Object.entries(LEAD_STATUS_CONFIG)
+                        .filter(([key]) => key !== "rejected")
+                        .map(([key, config]) => (
+                          <SelectItem key={key} value={key}>{config.label}</SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Priority</label>
+                  <Select value={draftPriority} onValueChange={setDraftPriority}>
+                    <SelectTrigger className="h-9 border-border bg-muted/30 text-xs">
+                      <SelectValue placeholder="All Priority" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Priority</SelectItem>
+                      <SelectItem value="unset">Unset</SelectItem>
+                      {PRIORITY_TIER_OPTIONS.map((t) => (
+                        <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                {showAssignedFilter && (
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Assigned To</label>
+                    <Select value={draftAssigned} onValueChange={setDraftAssigned}>
+                      <SelectTrigger className="h-9 border-border bg-muted/30 text-xs">
+                        <SelectValue placeholder="All Assigned" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="all">All Assigned</SelectItem>
+                        <SelectItem value="unassigned">Unassigned</SelectItem>
+                        {teamMembers.map((m) => (
+                          <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Time Range</label>
+                  <Select value={draftDate} onValueChange={setDraftDate}>
+                    <SelectTrigger className="h-9 border-border bg-muted/30 text-xs">
+                      <SelectValue placeholder="All Time" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Time</SelectItem>
+                      <SelectItem value="today">Today</SelectItem>
+                      <SelectItem value="yesterday">Yesterday</SelectItem>
+                      <SelectItem value="this_month">This Month</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Sub-Status</label>
+                  <Select value={draftSubStatus} onValueChange={setDraftSubStatus}>
+                    <SelectTrigger className="h-9 border-border bg-muted/30 text-xs">
+                      <SelectValue placeholder="All Sub-Status" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Sub-Status</SelectItem>
+                      {Object.entries(LEAD_SUB_STATUS_CONFIG).map(([key, cfg]) => (
+                        <SelectItem key={key} value={key}>{cfg.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Timers / SLA</label>
+                  <Select value={draftTimer} onValueChange={setDraftTimer}>
+                    <SelectTrigger className="h-9 border-border bg-muted/30 text-xs">
+                      <SelectValue placeholder="All Timers" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all">All Timers</SelectItem>
+                      <SelectItem value="overdue">Overdue Timers</SelectItem>
+                      <SelectItem value="due_today">SLA Due Today</SelectItem>
+                      <SelectItem value="pending_acceptance">Pending Acceptance</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="mt-4 flex items-center justify-between border-t border-border pt-3">
+                <button
+                  type="button"
+                  className="text-xs text-muted-foreground hover:text-foreground"
+                  onClick={() => {
+                    setDraftStatus("all");
+                    setDraftPriority("all");
+                    setDraftAssigned("all");
+                    setDraftDate("all");
+                    setDraftSubStatus("all");
+                    setDraftTimer("all");
+                    setStatusFilter("all");
+                    setPriorityFilter("all");
+                    setAssignedFilter("all");
+                    setDateFilter("all");
+                    setSubStatusFilter("all");
+                    setTimerFilter("all");
+                    setPage(1);
+                    setFiltersOpen(false);
+                  }}
+                >
+                  Reset all
+                </button>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-8 px-4 text-xs"
+                  onClick={() => {
+                    setStatusFilter(draftStatus);
+                    setPriorityFilter(draftPriority);
+                    setAssignedFilter(draftAssigned);
+                    setDateFilter(draftDate);
+                    setSubStatusFilter(draftSubStatus);
+                    setTimerFilter(draftTimer);
+                    setPage(1);
+                    setFiltersOpen(false);
+                  }}
+                >
+                  Apply Filters
+                </Button>
+              </div>
+            </PopoverContent>
+          </Popover>
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-2">

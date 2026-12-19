@@ -36,6 +36,10 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import {
+  Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
+} from "@/components/ui/sheet";
+import { computeLeadStageTimer } from "@/lib/lead-timer";
 import { useToast } from "@/hooks/use-toast";
 import {
   LEAD_STATUS_CONFIG,
@@ -123,6 +127,7 @@ const LeadDetailPage = () => {
   const [lostCurrentScore, setLostCurrentScore] = useState<number | null | undefined>(undefined);
   const [evidenceMode, setEvidenceMode] = useState<LeadEvidenceDialogMode | null>(null);
   const [leadTaskDialogOpen, setLeadTaskDialogOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   // Inline edit state
   const [editingField, setEditingField] = useState<string | null>(null);
@@ -495,9 +500,9 @@ const LeadDetailPage = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="space-y-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <Button variant="ghost" size="sm" onClick={() => navigate("/leads")} className="shrink-0 gap-1.5 text-muted-foreground">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex min-w-0 items-center gap-3">
+          <Button variant="ghost" size="sm" onClick={() => navigate("/leads")} className="shrink-0 gap-1.5 px-2 text-muted-foreground">
             <ArrowLeft className="h-4 w-4" /> Back
           </Button>
           <CompanyLogoAvatar
@@ -507,16 +512,32 @@ const LeadDetailPage = () => {
             logoUrl={lead.company_logo_url}
             size="lg"
           />
-          <div className="min-w-0 flex-1">
-            <h1 className="font-display text-xl font-bold tracking-tight text-foreground sm:text-2xl truncate">{lead.name}</h1>
-            {lead.company_name && (
-              <p className="text-sm text-muted-foreground truncate">{lead.company_name}</p>
-            )}
+          <div className="min-w-0">
+            <h1 className="truncate font-display text-xl font-bold tracking-tight text-foreground sm:text-2xl">
+              {lead.name}
+            </h1>
+            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              {lead.company_name && <span className="truncate">{lead.company_name}</span>}
+              {lead.priority_tier && (
+                <span className={cn("rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold", priorityConf?.color || "border-border bg-muted text-muted-foreground")}>
+                  {lead.priority_tier}
+                </span>
+              )}
+              <span className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-medium whitespace-nowrap ${statusConf.color}`}>
+                {statusConf.label}
+              </span>
+              {lead.sub_status && lead.sub_status !== "none" && (
+                <span className={cn("rounded-md border px-2 py-0.5 font-mono text-[10px] font-medium whitespace-nowrap", getLeadSubStatusConfig(lead.sub_status).color)}>
+                  {getLeadSubStatusConfig(lead.sub_status).label}
+                </span>
+              )}
+            </div>
           </div>
         </div>
+
         <div className="flex flex-wrap items-center gap-2">
           {lead.website_url && (
-            <Button asChild variant="outline" size="sm" className="gap-1.5">
+            <Button asChild variant="outline" size="sm" className="h-8 gap-1.5 text-xs whitespace-nowrap">
               <a href={formatExternalHref(lead.website_url)} target="_blank" rel="noopener noreferrer">
                 <Globe className="h-3.5 w-3.5" />
                 Visit Website
@@ -524,38 +545,23 @@ const LeadDetailPage = () => {
               </a>
             </Button>
           )}
-          {lead.priority_tier && (
-            <span className={cn("rounded-full border px-2.5 py-1 font-mono text-[10px] font-semibold", priorityConf?.color || "border-border bg-muted text-muted-foreground")}>
-              {lead.priority_tier}
-            </span>
-          )}
-          <span className={`rounded-full px-3 py-1 font-mono text-[10px] font-medium uppercase tracking-wider whitespace-nowrap ${statusConf.color}`}>
-            {statusConf.label}
-          </span>
-          {lead.sub_status && lead.sub_status !== "none" && (
-            <span className={cn("rounded-full border px-2.5 py-1 font-mono text-[10px] font-medium", getLeadSubStatusConfig(lead.sub_status).color)}>
-              {getLeadSubStatusConfig(lead.sub_status).label}
-            </span>
-          )}
-          <LeadTimerBadge lead={lead} />
-
           {lead.status === "new_lead" && canUserAcceptOrRejectNewLead(lead, profile?.id).allowed && (
             <Button
               size="sm"
-              className="gap-1.5 border border-emerald-500/40 bg-emerald-600 text-white hover:bg-emerald-500"
+              className="h-8 gap-1.5 bg-emerald-600 text-xs text-white whitespace-nowrap hover:bg-emerald-500"
               disabled={updateLead.isPending}
               onClick={() => updateLead.mutate({ status: "accepted" })}
             >
-              <Check className="h-4 w-4" /> Accept Lead
+              <Check className="h-3.5 w-3.5" /> Accept Lead
             </Button>
           )}
           {lead.status === "accepted" && canManageLead && (
             <Button
               size="sm"
-              className="gap-1.5 bg-sky-600 text-white hover:bg-sky-500"
+              className="h-8 gap-1.5 bg-sky-600 text-xs text-white whitespace-nowrap hover:bg-sky-500"
               onClick={() => setEvidenceMode("outreach")}
             >
-              <ImagePlus className="h-4 w-4" /> Upload Outreach Proof → Contacted
+              <ImagePlus className="h-3.5 w-3.5" /> Upload Proof → Contacted
             </Button>
           )}
           {lead.status === "contacted" && canManageLead && (
@@ -563,17 +569,17 @@ const LeadDetailPage = () => {
               <Button
                 variant="outline"
                 size="sm"
-                className="gap-1.5 border-amber-500/40 bg-amber-500/10 text-amber-500 hover:bg-amber-500/20"
+                className="h-8 gap-1.5 border-amber-500/40 bg-amber-500/10 text-xs whitespace-nowrap text-amber-500 hover:bg-amber-500/20"
                 onClick={() => setEvidenceMode("schedule_followup")}
               >
-                <Clock className="h-4 w-4" /> Schedule Follow-up
+                <Clock className="h-3.5 w-3.5" /> Schedule Follow-up
               </Button>
               <Button
                 size="sm"
-                className="gap-1.5 bg-emerald-600 text-white hover:bg-emerald-500"
+                className="h-8 gap-1.5 bg-emerald-600 text-xs text-white whitespace-nowrap hover:bg-emerald-500"
                 onClick={() => setEvidenceMode("response")}
               >
-                <ImagePlus className="h-4 w-4" /> Responded → In Progress
+                <ImagePlus className="h-3.5 w-3.5" /> Responded → In Progress
               </Button>
             </>
           )}
@@ -581,26 +587,25 @@ const LeadDetailPage = () => {
             <Button
               variant="outline"
               size="sm"
-              className="gap-1.5"
+              className="h-8 gap-1.5 text-xs whitespace-nowrap"
               onClick={() => setEvidenceMode("schedule_followup")}
             >
-              <Clock className="h-4 w-4 text-primary" /> Follow-up Timer
+              <Clock className="h-3.5 w-3.5 text-primary" /> Follow-up Timer
             </Button>
           )}
-
           {lead.status === "lead_won" && (
             lead.moved_to_meeting ? (
-              <Button variant="outline" size="sm" className="gap-1.5" onClick={() => navigate("/meetings")}>
-                <CalendarCheck className="h-4 w-4 text-primary" /> In Meeting Tab
+              <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs whitespace-nowrap" onClick={() => navigate("/meetings")}>
+                <CalendarCheck className="h-3.5 w-3.5 text-primary" /> In Meeting Tab
               </Button>
             ) : canManageLead ? (
               <Button
                 size="sm"
-                className="gap-1.5"
+                className="h-8 gap-1.5 text-xs whitespace-nowrap"
                 disabled={updateLead.isPending}
                 onClick={() => updateLead.mutate({ moved_to_meeting: true, moved_to_meeting_at: new Date().toISOString() })}
               >
-                <CalendarCheck className="h-4 w-4" /> Move to Meeting
+                <CalendarCheck className="h-3.5 w-3.5" /> Move to Meeting
               </Button>
             ) : null
           )}
@@ -608,7 +613,7 @@ const LeadDetailPage = () => {
             <Button
               variant="outline"
               size="sm"
-              className="gap-1.5 border-red-500/40 bg-red-500/10 text-red-500 hover:bg-red-500/20 hover:text-red-400"
+              className="h-8 gap-1.5 border-red-500/40 bg-red-500/10 text-xs whitespace-nowrap text-red-500 hover:bg-red-500/20 hover:text-red-400"
               disabled={lead.status === "new_lead" && !canUserAcceptOrRejectNewLead(lead, profile?.id).allowed}
               title={
                 lead.status === "new_lead" && !canUserAcceptOrRejectNewLead(lead, profile?.id).allowed
@@ -617,180 +622,121 @@ const LeadDetailPage = () => {
               }
               onClick={() => setRejectDialogOpen(true)}
             >
-              <UserX className="h-4 w-4" /> Move to Rejected
+              <UserX className="h-3.5 w-3.5" /> Reject
             </Button>
           )}
           {isOwner && (
-            <Button variant="outline" size="sm" className="gap-2 border-destructive/30 text-destructive hover:bg-destructive/10" onClick={() => setDeleteDialogOpen(true)}>
-              <Trash2 className="h-4 w-4" /> Delete
+            <Button
+              variant="outline"
+              size="icon"
+              className="h-8 w-8 border-destructive/30 text-destructive hover:bg-destructive/10"
+              onClick={() => setDeleteDialogOpen(true)}
+              title="Delete lead"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
             </Button>
           )}
         </div>
       </div>
 
-      {/* Two-panel layout */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
-        {/* Left Panel — Lead Info */}
-        <div className="space-y-4 lg:col-span-2">
-          {/* Status & Assignment Card */}
-          <div className="rounded-xl border border-border bg-card p-4">
-            <h2 className="mb-3 font-mono text-[10px] font-medium uppercase tracking-widest text-primary">
-              Status & Assignment
-            </h2>
-            <div className="space-y-3">
-              <div>
-                <p className="mb-1 font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
-                  Status
-                </p>
-                <Select
-                  value={lead.status}
-                  onValueChange={(v) => {
-                    if (lead.status === "rejected" || v === lead.status) return;
-                    if (v === "rejected") {
-                      if (lead.status === "new_lead") {
-                        const check = canUserAcceptOrRejectNewLead(lead, profile?.id);
-                        if (!check.allowed) {
-                          toast({ title: "Cannot reject", description: check.reason, variant: "destructive" });
-                          return;
-                        }
-                      }
-                      setRejectDialogOpen(true);
-                      return;
-                    }
-                    if (v === "accepted") {
-                      const check = canUserAcceptOrRejectNewLead(lead, profile?.id);
-                      if (!check.allowed) {
-                        toast({ title: "Cannot accept", description: check.reason, variant: "destructive" });
-                        return;
-                      }
-                    }
-                    if (v === "contacted") {
-                      if (lead.status !== "accepted") {
-                        toast({ title: "Accept lead first", description: "Only Accepted leads can be marked Contacted.", variant: "destructive" });
-                        return;
-                      }
-                      setEvidenceMode("outreach");
-                      return;
-                    }
-                    if (v === "in_progress") {
-                      if (lead.status !== "contacted") {
-                        toast({ title: "Complete Contacted first", description: "Upload Outreach and Response screenshots before moving to In Progress.", variant: "destructive" });
-                        return;
-                      }
-                      setEvidenceMode("response");
-                      return;
-                    }
-                    if (v === "lead_won") {
-                      setQualDialogMode("won");
-                      return;
-                    }
-                    if (v === "lead_lost") {
-                      setLostDefaultCode("no-budget");
-                      setLostCurrentScore(lead.scorecard_total);
-                      setLostDialogOpen(true);
-                      return;
-                    }
-                    updateLead.mutate({ status: v });
-                  }}
-                  disabled={!canManageLead || lead.status === "rejected"}
-                >
-                  <SelectTrigger className="h-9 border-border bg-muted/30 text-sm">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {lead.status === "rejected" && (
-                      <SelectItem value="rejected">{LEAD_STATUS_CONFIG.rejected.label}</SelectItem>
-                    )}
-                    {Object.entries(LEAD_STATUS_CONFIG)
-                      .filter(([key]) => key !== "rejected")
-                      .map(([key, conf]) => (
-                        <SelectItem key={key} value={key}>{conf.label}</SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
-                {lead.status === "rejected" && (
-                  <p className="mt-1 text-[11px] text-orange-400/90">
-                    One-way exit: export from Rejected Leads for marketing, clear, and re-import via CSV to re-enter the funnel.
-                  </p>
-                )}
-              </div>
-              <div>
-                <p className="mb-1 font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
-                  Priority Tier
-                </p>
-                <Select
-                  value={lead.priority_tier || "unset"}
-                  onValueChange={(v) => {
-                    if (v === "unset" || v === lead.priority_tier) return;
-                    setPendingTier(v as PriorityTier);
-                  }}
-                  disabled={!canManageLead}
-                >
-                  <SelectTrigger className="h-9 border-border bg-muted/30 text-sm">
-                    <SelectValue placeholder="Unset" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="unset" disabled>Unset</SelectItem>
-                    {PRIORITY_TIER_OPTIONS.map((t) => (
-                      <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div>
-                <p className="mb-1 font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
-                  Assigned To
-                </p>
-                <Select
-                  value={lead.assigned_to || "unassigned"}
-                  onValueChange={(v) => updateLead.mutate({ assigned_to: v === "unassigned" ? null : v })}
-                  disabled={!isOwnerOrAdmin}
-                >
-                  <SelectTrigger className="h-9 border-border bg-muted/30 text-sm">
-                    <SelectValue placeholder="Unassigned" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="unassigned">Unassigned</SelectItem>
-                    {teamMembers.map((m) => (
-                      <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              {canManageLead && (() => {
-                const qualAccess = canAccessLeadQualification(lead.status);
+      {/* Horizontal Chevron Stage Stepper + History Drawer Trigger + Scorecard */}
+      {(() => {
+        const currentStep = getCurrentFunnelStepIndex(lead);
+        const isExited = lead.status === "rejected" || lead.status === "lead_lost";
+        return (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card/80 p-2">
+            <div className="flex flex-1 min-w-0 items-center gap-1 overflow-x-auto">
+              {FUNNEL_STAGES.map((stage, idx) => {
+                const isCompleted = !isExited && idx < currentStep;
+                const isCurrent = !isExited && idx === currentStep;
                 return (
-                  <div className="pt-1 space-y-1">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={!qualAccess.unlocked}
-                      className="w-full justify-between text-xs"
-                      onClick={() => setQualDialogMode("meeting")}
-                    >
-                      <span className="flex items-center gap-1.5">
-                        {qualAccess.unlocked ? (
-                          <ClipboardCheck className="h-3.5 w-3.5 text-primary" />
-                        ) : (
-                          <Lock className="h-3.5 w-3.5 text-muted-foreground" />
-                        )}
-                        5-Gate & 21-Pt Qualification
-                      </span>
-                      <span className="font-mono text-[10px] text-muted-foreground">
-                        {qualAccess.unlocked ? `${lead.scorecard_total ?? 0}/21` : "Locked"}
-                      </span>
-                    </Button>
-                    {!qualAccess.unlocked && qualAccess.reason && (
-                      <p className="text-[11px] leading-snug text-muted-foreground">
-                        {qualAccess.reason}
-                      </p>
+                  <div
+                    key={stage.key}
+                    className={cn(
+                      "flex flex-1 min-w-[92px] items-center justify-center gap-1 rounded-lg px-2.5 py-2 text-xs font-medium whitespace-nowrap transition-colors",
+                      isCurrent
+                        ? "bg-primary text-primary-foreground shadow-sm"
+                        : isCompleted
+                          ? "bg-primary/15 text-primary border border-primary/25"
+                          : "bg-muted/30 text-muted-foreground"
                     )}
+                  >
+                    <span>{stage.label}</span>
+                    {isCompleted && <Check className="h-3 w-3 shrink-0" />}
                   </div>
                 );
-              })()}
+              })}
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5 px-2.5 text-xs whitespace-nowrap"
+                onClick={() => setHistoryOpen(true)}
+              >
+                <History className="h-3.5 w-3.5" />
+                History
+              </Button>
+              <span className="rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 font-mono text-[11px] font-medium whitespace-nowrap text-foreground">
+                Scorecard: {lead.scorecard_total ?? 0}/21
+              </span>
             </div>
           </div>
+        );
+      })()}
+
+      {/* Two-panel asymmetric layout matching reference mockup */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Left Primary Work Area */}
+        <div className="space-y-4 lg:col-span-8">
+          {/* Contact Info Card (Branded Squircle Icons, Validation, Blue Tick & Audit History) */}
+          <LeadContactCard
+            lead={lead}
+            canEdit={canManageLead}
+            onSaveLeadFields={(updates) => updateLead.mutateAsync(updates)}
+            isSaving={updateLead.isPending}
+            teamMembers={teamMembers}
+          />
+
+          {/* Communication Log */}
+          <CommunicationLog entityType="lead" entityId={id!} />
+
+          {/* Stage Evidence & Uploaded Proof (only shown once Contacted / In Progress / Won / Lost) */}
+          {(() => {
+            const showStageEvidence = ["contacted", "in_progress", "lead_won", "lead_lost"].includes(lead.status);
+            const stageProofDocs = funnelEvidenceDocs.filter(
+              (doc) => doc.category === "outreach_evidence" || doc.category === "response_evidence"
+            );
+            if (!showStageEvidence || stageProofDocs.length === 0) return null;
+            return (
+              <div className="rounded-xl border border-border bg-card p-4">
+                <div className="mb-2.5 flex items-center justify-between">
+                  <span className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">
+                    Stage Evidence & Uploaded Proof ({stageProofDocs.length})
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {stageProofDocs.map((doc) => (
+                    <button
+                      key={doc.id}
+                      type="button"
+                      onClick={() => openOrDownloadCrmDocument(doc).catch(() => toast({ title: "Could not open file", variant: "destructive" }))}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/20 px-2.5 py-1.5 text-xs hover:border-primary/50 hover:bg-primary/5"
+                    >
+                      <ImagePlus className="h-3.5 w-3.5 text-sky-400" />
+                      <span className="font-mono text-[10px] uppercase text-muted-foreground">
+                        {getCategoryLabel(doc.category)}
+                      </span>
+                      <span className="max-w-[160px] truncate font-medium text-foreground">
+                        {doc.file_name}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* PDF & Drive Documents */}
           <LeadPdfAttachments
@@ -801,24 +747,231 @@ const LeadDetailPage = () => {
             tags={lead.business_type ? [lead.business_type] : []}
             canEdit={canManageLead}
           />
+        </div>
 
-          {/* Contact Info Card (Branded Squircle Icons, Validation, Blue Tick & Audit History) */}
-          <LeadContactCard
-            lead={lead}
-            canEdit={canManageLead}
-            onSaveLeadFields={(updates) => updateLead.mutateAsync(updates)}
-            isSaving={updateLead.isPending}
-            teamMembers={teamMembers}
-          />
+        {/* Right Sidebar — Status, SLA Timer, Qualification, Tasks & Custom Fields */}
+        <div className="space-y-4 lg:col-span-4">
+          {/* Status & Assignment Card */}
+          <div className="rounded-xl border border-border bg-card p-4 space-y-3.5">
+            <h2 className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">
+              Status & Assignment
+            </h2>
+
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs text-muted-foreground">Status</span>
+                <div className="w-[180px]">
+                  <Select
+                    value={lead.status}
+                    onValueChange={(v) => {
+                      if (lead.status === "rejected" || v === lead.status) return;
+                      if (v === "rejected") {
+                        if (lead.status === "new_lead") {
+                          const check = canUserAcceptOrRejectNewLead(lead, profile?.id);
+                          if (!check.allowed) {
+                            toast({ title: "Cannot reject", description: check.reason, variant: "destructive" });
+                            return;
+                          }
+                        }
+                        setRejectDialogOpen(true);
+                        return;
+                      }
+                      if (v === "accepted") {
+                        const check = canUserAcceptOrRejectNewLead(lead, profile?.id);
+                        if (!check.allowed) {
+                          toast({ title: "Cannot accept", description: check.reason, variant: "destructive" });
+                          return;
+                        }
+                      }
+                      if (v === "contacted") {
+                        if (lead.status !== "accepted") {
+                          toast({ title: "Accept lead first", description: "Only Accepted leads can be marked Contacted.", variant: "destructive" });
+                          return;
+                        }
+                        setEvidenceMode("outreach");
+                        return;
+                      }
+                      if (v === "in_progress") {
+                        if (lead.status !== "contacted") {
+                          toast({ title: "Complete Contacted first", description: "Upload Outreach and Response screenshots before moving to In Progress.", variant: "destructive" });
+                          return;
+                        }
+                        setEvidenceMode("response");
+                        return;
+                      }
+                      if (v === "lead_won") {
+                        setQualDialogMode("won");
+                        return;
+                      }
+                      if (v === "lead_lost") {
+                        setLostDefaultCode("no-budget");
+                        setLostCurrentScore(lead.scorecard_total);
+                        setLostDialogOpen(true);
+                        return;
+                      }
+                      updateLead.mutate({ status: v });
+                    }}
+                    disabled={!canManageLead || lead.status === "rejected"}
+                  >
+                    <SelectTrigger className="h-8 border-border bg-muted/30 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {lead.status === "rejected" && (
+                        <SelectItem value="rejected">{LEAD_STATUS_CONFIG.rejected.label}</SelectItem>
+                      )}
+                      {Object.entries(LEAD_STATUS_CONFIG)
+                        .filter(([key]) => key !== "rejected")
+                        .map(([key, conf]) => (
+                          <SelectItem key={key} value={key}>{conf.label}</SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              {lead.status === "rejected" && (
+                <p className="text-[11px] text-orange-400/90">
+                  One-way exit: export from Rejected Leads for marketing, clear, and re-import via CSV to re-enter the funnel.
+                </p>
+              )}
+
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs text-muted-foreground">Priority</span>
+                <div className="w-[180px]">
+                  <Select
+                    value={lead.priority_tier || "unset"}
+                    onValueChange={(v) => {
+                      if (v === "unset" || v === lead.priority_tier) return;
+                      setPendingTier(v as PriorityTier);
+                    }}
+                    disabled={!canManageLead}
+                  >
+                    <SelectTrigger className="h-8 border-border bg-muted/30 text-xs">
+                      <SelectValue placeholder="Unset" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="unset" disabled>Unset</SelectItem>
+                      {PRIORITY_TIER_OPTIONS.map((t) => (
+                        <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs text-muted-foreground">Assigned SDR</span>
+                <div className="w-[180px]">
+                  <Select
+                    value={lead.assigned_to || "unassigned"}
+                    onValueChange={(v) => updateLead.mutate({ assigned_to: v === "unassigned" ? null : v })}
+                    disabled={!isOwnerOrAdmin}
+                  >
+                    <SelectTrigger className="h-8 border-border bg-muted/30 text-xs">
+                      <SelectValue placeholder="Unassigned" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="unassigned">Unassigned</SelectItem>
+                      {teamMembers.map((m) => (
+                        <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            </div>
+
+            {/* Prominent SLA Timer Box */}
+            {(() => {
+              const timer = computeLeadStageTimer(lead);
+              if (!timer) return null;
+              const isOverdue = timer.tone === "overdue";
+              const isWarning = timer.tone === "warning";
+              return (
+                <div
+                  className={cn(
+                    "flex items-center gap-3 rounded-xl border p-3.5",
+                    isOverdue
+                      ? "border-destructive/40 bg-destructive/10 text-destructive"
+                      : isWarning
+                        ? "border-amber-500/40 bg-amber-500/10 text-amber-400"
+                        : "border-emerald-500/35 bg-emerald-500/10 text-emerald-400"
+                  )}
+                >
+                  <div
+                    className={cn(
+                      "flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2",
+                      isOverdue
+                        ? "border-destructive/60"
+                        : isWarning
+                          ? "border-amber-500/60"
+                          : "border-emerald-500/60"
+                    )}
+                  >
+                    <Clock className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-display text-lg font-bold leading-tight">
+                      {timer.label}
+                    </p>
+                    <p className="mt-0.5 truncate text-[11px] opacity-85">
+                      {timer.tooltip}
+                    </p>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* 5-Gate & 21-Point Qualification Progress Bar */}
+            {canManageLead && (() => {
+              const qualAccess = canAccessLeadQualification(lead.status);
+              const score = lead.scorecard_total ?? 0;
+              const pct = Math.min(100, Math.round((score / 21) * 100));
+              return (
+                <div className="space-y-2 rounded-lg border border-border/70 bg-muted/20 p-3">
+                  <button
+                    type="button"
+                    disabled={!qualAccess.unlocked}
+                    onClick={() => setQualDialogMode("meeting")}
+                    className="flex w-full items-center justify-between gap-2 text-left text-xs disabled:cursor-not-allowed"
+                  >
+                    <span className="flex items-center gap-1.5 font-medium text-foreground">
+                      {qualAccess.unlocked ? (
+                        <ClipboardCheck className="h-3.5 w-3.5 text-primary" />
+                      ) : (
+                        <Lock className="h-3.5 w-3.5 text-muted-foreground" />
+                      )}
+                      5-Gate & 21-Pt Qualification
+                    </span>
+                    <span className="font-mono text-[11px] text-muted-foreground">
+                      {score} / 21 pts
+                    </span>
+                  </button>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-primary transition-all"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                  {!qualAccess.unlocked && qualAccess.reason && (
+                    <p className="text-[11px] leading-snug text-muted-foreground">
+                      {qualAccess.reason}
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
 
           {/* Lead Tasks & Call Assignments — only renders when active in Contacted/In Progress or if tasks exist */}
           {(leadTasks.length > 0 || (canManageLead && (lead.status === "contacted" || lead.status === "in_progress"))) && (
-            <div className="rounded-xl border border-border bg-card p-3.5 space-y-2.5">
+            <div className="rounded-xl border border-border bg-card p-4 space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <ListTodo className="h-3.5 w-3.5 text-primary" />
                   <h2 className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">
-                    Call / Follow-up Tasks {leadTasks.length > 0 ? `(${leadTasks.length})` : ""}
+                    Lead Tasks & Calls {leadTasks.length > 0 ? `(${leadTasks.length})` : ""}
                   </h2>
                 </div>
                 {canManageLead && (
@@ -829,7 +982,7 @@ const LeadDetailPage = () => {
                     className="h-7 gap-1 px-2.5 text-xs whitespace-nowrap"
                     onClick={() => setLeadTaskDialogOpen(true)}
                   >
-                    <Plus className="h-3.5 w-3.5" /> Assign Call
+                    <Plus className="h-3.5 w-3.5" /> Assign Task
                   </Button>
                 )}
               </div>
@@ -895,190 +1048,80 @@ const LeadDetailPage = () => {
           {/* Custom Fields */}
           <CustomFieldsSection entityType="lead" entityId={id!} />
         </div>
+      </div>
 
-        {/* Right Panel — Funnel Activity & Communication Log */}
-        <div className="space-y-4 lg:col-span-3">
-          <div className="rounded-xl border border-border bg-card p-4">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <GitBranch className="h-4 w-4 text-primary" />
-                <h2 className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">
-                  Funnel Activity
-                </h2>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {lead.sales_reviewed && (
-                  <span className="rounded-full border border-success/30 bg-success/10 px-2.5 py-0.5 font-mono text-[10px] text-success">
-                    Sales Verified
-                  </span>
-                )}
-                {lead.meeting_at && (
-                  <span className="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 font-mono text-[10px] text-primary">
-                    Meeting: {new Date(lead.meeting_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
-                  </span>
-                )}
-                {lead.scorecard_total !== null && lead.scorecard_total !== undefined && (
-                  <span className="rounded-full border border-border bg-muted/40 px-2.5 py-0.5 font-mono text-[10px] text-foreground">
-                    Scorecard: {lead.scorecard_total}/21
-                  </span>
-                )}
-                {lead.status === "rejected" && (
-                  <span className="rounded-full border border-orange-500/40 bg-orange-500/10 px-2.5 py-0.5 font-mono text-[10px] text-orange-400">
-                    Exited: Rejected Leads
-                  </span>
-                )}
-                {lead.status === "lead_lost" && (
-                  <span className="rounded-full border border-destructive/30 bg-destructive/10 px-2.5 py-0.5 font-mono text-[10px] text-destructive">
-                    Exited: Lead Lost
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {/* Visual Funnel Pipeline Progress */}
+      {/* Lead History Slide-Over Drawer (Image 2) */}
+      <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
+        <SheetContent side="right" className="w-full overflow-y-auto border-border bg-card sm:max-w-md">
+          <SheetHeader className="mb-4">
+            <SheetTitle className="flex items-center gap-2 font-display text-lg">
+              <History className="h-4 w-4 text-primary" />
+              Lead History
+            </SheetTitle>
+            <SheetDescription>
+              Chronological funnel transitions, contact audit changes, and assignments for {lead.name}.
+            </SheetDescription>
+          </SheetHeader>
+          <div className="space-y-3">
             {(() => {
-              const currentStep = getCurrentFunnelStepIndex(lead);
-              const isExited = lead.status === "rejected" || lead.status === "lead_lost";
-              return (
-                <div className="mb-5 grid grid-cols-2 gap-2 sm:grid-cols-5">
-                  {FUNNEL_STAGES.map((stage, idx) => {
-                    const isCompleted = !isExited && idx < currentStep;
-                    const isCurrent = !isExited && idx === currentStep;
-                    return (
-                      <div
-                        key={stage.key}
-                        className={cn(
-                          "rounded-lg border px-2.5 py-2 transition-colors",
-                          isCurrent
-                            ? "border-primary bg-primary/10"
-                            : isCompleted
-                              ? "border-success/30 bg-success/10"
-                              : "border-border bg-muted/20 opacity-70"
-                        )}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
-                            Step {idx + 1}
-                          </span>
-                          {isCurrent && (
-                            <span className="font-mono text-[9px] font-semibold uppercase text-primary">Current</span>
-                          )}
-                          {isCompleted && <Check className="h-3 w-3 text-success" />}
-                        </div>
-                        <p className={cn("mt-0.5 text-xs font-medium", isCurrent ? "text-primary" : "text-foreground")}>
-                          {stage.label}
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            })()}
+              const timelineEvents = [
+                ...activities.map((a) => ({
+                  id: a.id,
+                  type: a.type,
+                  content: a.content,
+                  created_at: a.created_at,
+                  author: (a as any).profiles?.name || "System",
+                })),
+                ...(lead.created_at
+                  ? [
+                      {
+                        id: `created-${lead.id}`,
+                        type: "funnel",
+                        content: `Lead entered funnel (${getLeadStatusConfig(lead.status).label})`,
+                        created_at: lead.created_at,
+                        author: "CRM Funnel",
+                      },
+                    ]
+                  : []),
+              ];
 
-            {/* Stage Evidence & Uploaded Proof (only shown once Contacted / In Progress / Won / Lost) */}
-            {(() => {
-              const showStageEvidence = ["contacted", "in_progress", "lead_won", "lead_lost"].includes(lead.status);
-              const stageProofDocs = funnelEvidenceDocs.filter(
-                (doc) => doc.category === "outreach_evidence" || doc.category === "response_evidence"
-              );
-              if (!showStageEvidence || stageProofDocs.length === 0) return null;
-              return (
-                <div className="mb-5 rounded-xl border border-border/70 bg-muted/20 p-3">
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">
-                      Stage Evidence & Uploaded Proof ({stageProofDocs.length})
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {stageProofDocs.map((doc) => (
-                      <button
-                        key={doc.id}
-                        type="button"
-                        onClick={() => openOrDownloadCrmDocument(doc).catch(() => toast({ title: "Could not open file", variant: "destructive" }))}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs hover:border-primary/50 hover:bg-primary/5"
-                      >
-                        <ImagePlus className="h-3.5 w-3.5 text-sky-400" />
-                        <span className="font-mono text-[10px] uppercase text-muted-foreground">
-                          {getCategoryLabel(doc.category)}
-                        </span>
-                        <span className="max-w-[160px] truncate font-medium text-foreground">
-                          {doc.file_name}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* Funnel Stage History */}
-            <h3 className="mb-3 font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
-              Funnel Stage History
-            </h3>
-            <div className="space-y-0">
-              {(() => {
-                const timelineEvents = [
-                  ...activities.map((a) => ({
-                    id: a.id,
-                    type: a.type,
-                    content: a.content,
-                    created_at: a.created_at,
-                    author: (a as any).profiles?.name || "System",
-                  })),
-                  ...(lead.created_at
-                    ? [
-                        {
-                          id: `created-${lead.id}`,
-                          type: "funnel",
-                          content: `Lead entered funnel (${getLeadStatusConfig(lead.status).label})`,
-                          created_at: lead.created_at,
-                          author: "CRM Funnel",
-                        },
-                      ]
-                    : []),
-                ];
-
-                return timelineEvents.map((event, idx) => {
-                  const { badge, Icon } = getFunnelEventDisplay(event.type, event.content);
-                  const isLast = idx === timelineEvents.length - 1;
-                  return (
-                    <div key={event.id} className="relative flex gap-3 pb-4">
-                      {!isLast && (
-                        <div className="absolute left-[15px] top-8 h-[calc(100%-16px)] w-px bg-border" />
-                      )}
-                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-surface">
-                        <Icon className="h-3.5 w-3.5 text-primary" />
-                      </div>
-                      <div className="min-w-0 flex-1 pt-0.5">
-                        <div className="flex items-baseline gap-2">
-                          <span className="text-sm font-medium text-foreground">{event.author}</span>
-                          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[9px] font-medium uppercase tracking-wider text-muted-foreground">
-                            {badge}
-                          </span>
-                          <span className="ml-auto text-xs text-muted-foreground">
-                            {event.created_at
-                              ? new Date(event.created_at).toLocaleString("en-IN", {
-                                  day: "numeric",
-                                  month: "short",
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                })
-                              : ""}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-sm text-foreground/80">{event.content}</p>
+              return timelineEvents.map((event) => {
+                const { badge, Icon } = getFunnelEventDisplay(event.type, event.content);
+                return (
+                  <div
+                    key={event.id}
+                    className="rounded-xl border border-border bg-muted/20 p-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <Icon className="h-3.5 w-3.5 shrink-0 text-primary" />
+                        <span className="text-xs font-semibold text-foreground">{event.content}</span>
                       </div>
                     </div>
-                  );
-                });
-              })()}
-            </div>
+                    <div className="mt-1.5 flex items-center gap-2 text-[11px] text-muted-foreground">
+                      <span>{event.author}</span>
+                      <span>·</span>
+                      <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider">
+                        {badge}
+                      </span>
+                      <span className="ml-auto">
+                        {event.created_at
+                          ? new Date(event.created_at).toLocaleString("en-IN", {
+                              day: "numeric",
+                              month: "short",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })
+                          : ""}
+                      </span>
+                    </div>
+                  </div>
+                );
+              });
+            })()}
           </div>
-
-          {/* Communication Log */}
-          <CommunicationLog entityType="lead" entityId={id!} />
-        </div>
-      </div>
+        </SheetContent>
+      </Sheet>
 
       <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
         <AlertDialogContent>
