@@ -277,6 +277,153 @@ export type Database = {
           },
         ]
       }
+      crm_documents: {
+        Row: {
+          category: string
+          client_id: string | null
+          created_at: string
+          drive_download_link: string | null
+          drive_file_id: string | null
+          drive_folder_id: string | null
+          drive_folder_path: string | null
+          drive_web_view_link: string | null
+          entity_id: string | null
+          entity_name: string | null
+          entity_type: string
+          file_name: string
+          file_size: number | null
+          filter_tags: string[]
+          id: string
+          invoice_id: string | null
+          lead_id: string | null
+          mime_type: string
+          original_file_name: string
+          storage_path: string
+          storage_provider: string
+          task_id: string | null
+          updated_at: string
+          uploaded_by: string | null
+        }
+        Insert: {
+          category?: string
+          client_id?: string | null
+          created_at?: string
+          drive_download_link?: string | null
+          drive_file_id?: string | null
+          drive_folder_id?: string | null
+          drive_folder_path?: string | null
+          drive_web_view_link?: string | null
+          entity_id?: string | null
+          entity_name?: string | null
+          entity_type: string
+          file_name: string
+          file_size?: number | null
+          filter_tags?: string[]
+          id?: string
+          invoice_id?: string | null
+          lead_id?: string | null
+          mime_type?: string
+          original_file_name: string
+          storage_path: string
+          storage_provider?: string
+          task_id?: string | null
+          updated_at?: string
+          uploaded_by?: string | null
+        }
+        Update: {
+          category?: string
+          client_id?: string | null
+          created_at?: string
+          drive_download_link?: string | null
+          drive_file_id?: string | null
+          drive_folder_id?: string | null
+          drive_folder_path?: string | null
+          drive_web_view_link?: string | null
+          entity_id?: string | null
+          entity_name?: string | null
+          entity_type?: string
+          file_name?: string
+          file_size?: number | null
+          filter_tags?: string[]
+          id?: string
+          invoice_id?: string | null
+          lead_id?: string | null
+          mime_type?: string
+          original_file_name?: string
+          storage_path?: string
+          storage_provider?: string
+          task_id?: string | null
+          updated_at?: string
+          uploaded_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "crm_documents_client_id_fkey"
+            columns: ["client_id"]
+            isOneToOne: false
+            referencedRelation: "clients"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "crm_documents_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "crm_documents_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "crm_documents_task_id_fkey"
+            columns: ["task_id"]
+            isOneToOne: false
+            referencedRelation: "tasks"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "crm_documents_uploaded_by_fkey"
+            columns: ["uploaded_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      drive_folder_cache: {
+        Row: {
+          created_at: string
+          drive_folder_id: string
+          drive_folder_url: string | null
+          folder_path: string
+          id: string
+          root_folder_id: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          drive_folder_id: string
+          drive_folder_url?: string | null
+          folder_path: string
+          id?: string
+          root_folder_id: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          drive_folder_id?: string
+          drive_folder_url?: string | null
+          folder_path?: string
+          id?: string
+          root_folder_id?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       client_service_template_assignments: {
         Row: {
           assigned_at: string

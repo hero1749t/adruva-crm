@@ -3,7 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import {
   LayoutDashboard, Users, UserCheck, ClipboardList, Calendar,
   UsersRound, Settings, ScrollText, ChevronLeft, ChevronRight,
-  CreditCard, BarChart3, Zap, Layers, UserCog, X, CalendarCheck, UserX,
+  CreditCard, BarChart3, Zap, Layers, UserCog, X, CalendarCheck, UserX, FolderOpen,
 } from "lucide-react";
 import { useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
@@ -29,6 +29,7 @@ const navItems: NavItem[] = [
   { icon: UserCheck, label: "Clients", path: "/clients", resource: "clients" },
   { icon: ClipboardList, label: "Tasks", path: "/tasks", resource: "tasks" },
   { icon: Calendar, label: "Calendar", path: "/calendar" },
+  { icon: FolderOpen, label: "Documents", path: "/documents" },
   { icon: CreditCard, label: "Payments", path: "/payments", resource: "payments", anyResources: ["payments", "invoices"] },
   { icon: BarChart3, label: "Reports", path: "/reports", resource: "reports" },
   { icon: UsersRound, label: "Team", path: "/team", resource: "team", anyResources: ["team", "roles"] },
@@ -54,7 +55,7 @@ export function AppSidebar({ mobileOpen, onMobileClose }: AppSidebarProps) {
   const userRole = profile?.role || "team";
 
   const filteredItems = navItems.filter((item) => {
-    if (item.path === "/profile" || item.path === "/dashboard" || item.path === "/calendar") return true;
+    if (item.path === "/profile" || item.path === "/dashboard" || item.path === "/calendar" || item.path === "/documents") return true;
     if (isOwner) return true;
     if (item.anyResources && item.anyResources.length > 0) {
       return item.anyResources.some((res) => hasAccessLevel(res, "view"));

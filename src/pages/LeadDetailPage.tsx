@@ -627,8 +627,15 @@ const LeadDetailPage = () => {
             </div>
           </div>
 
-          {/* PDF Documents */}
-          <LeadPdfAttachments leadId={lead.id} leadName={lead.name} canEdit={canManageLead} />
+          {/* PDF & Drive Documents */}
+          <LeadPdfAttachments
+            leadId={lead.id}
+            leadName={lead.name}
+            status={lead.status}
+            priority={lead.priority_tier}
+            tags={lead.business_type ? [lead.business_type] : []}
+            canEdit={canManageLead}
+          />
 
           {/* Contact Info Card */}
           <div className="rounded-xl border border-border bg-card p-4">

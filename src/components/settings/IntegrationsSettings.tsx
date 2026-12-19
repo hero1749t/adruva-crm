@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
+import { GoogleDriveIntegrationCard } from "@/components/settings/GoogleDriveIntegrationCard";
 import {
   Dialog,
   DialogContent,
@@ -154,9 +155,12 @@ export function IntegrationsSettings() {
     setEditApiKey(integration.api_key_encrypted);
   };
 
+  const standardIntegrations = integrations.filter((item) => item.provider !== "google_drive");
+
   if (!isOwner) {
     return (
       <div className="space-y-4">
+        <GoogleDriveIntegrationCard />
         <div>
           <h2 className="font-display text-xl font-semibold text-foreground flex items-center gap-2">
             <Zap className="h-5 w-5 text-primary" />
@@ -166,7 +170,7 @@ export function IntegrationsSettings() {
         </div>
         <div className="rounded-xl border border-border bg-card p-8 text-center">
           <p className="text-sm text-muted-foreground">
-            {integrations.length} integration{integrations.length !== 1 ? "s" : ""} configured
+            {standardIntegrations.length} integration{standardIntegrations.length !== 1 ? "s" : ""} configured
           </p>
         </div>
       </div>
@@ -174,7 +178,9 @@ export function IntegrationsSettings() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
+      <GoogleDriveIntegrationCard />
+
       <div className="flex items-center justify-between">
         <div>
           <h2 className="font-display text-xl font-semibold text-foreground flex items-center gap-2">
@@ -255,16 +261,16 @@ export function IntegrationsSettings() {
           Array.from({ length: 2 }).map((_, i) => (
             <div key={i} className="h-16 animate-pulse rounded-xl border border-border bg-muted/10" />
           ))
-        ) : integrations.length === 0 && !showNew ? (
+        ) : standardIntegrations.length === 0 && !showNew ? (
           <div className="rounded-xl border border-border bg-card px-4 py-12 text-center">
             <Zap className="mx-auto h-8 w-8 text-muted-foreground/30 mb-3" />
-            <p className="text-sm text-muted-foreground">No integrations configured yet</p>
+            <p className="text-sm text-muted-foreground">No API key integrations configured yet</p>
             <p className="text-xs text-muted-foreground/70 mt-1">
               Add your first API key to connect external services
             </p>
           </div>
         ) : (
-          integrations.map((integration) => {
+          standardIntegrations.map((integration) => {
             const prov = getProviderInfo(integration.provider);
             const ProvIcon = prov.icon;
             const isVisible = visibleKeys.has(integration.id);

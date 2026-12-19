@@ -31,6 +31,7 @@ import { useToast } from "@/hooks/use-toast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { logActivity } from "@/hooks/useActivityLog";
 import { sendStatusEmail } from "@/lib/send-status-email";
+import { EntityDocuments } from "@/components/documents/EntityDocuments";
 
 const priorityConfig: Record<string, { label: string; color: string }> = {
   urgent: { label: "Urgent", color: "bg-destructive/20 text-destructive" },
@@ -322,6 +323,19 @@ export default function TaskDetailDrawer({ task, open, onOpenChange }: TaskDetai
                   </div>
                 </>
               )}
+
+              <Separator className="my-4" />
+              <EntityDocuments
+                entityType="task"
+                entityId={task.id}
+                entityName={task.task_title}
+                clientId={task.client_id}
+                status={task.status}
+                priority={task.priority}
+                canEdit={canEdit}
+                compact
+                title="Task Documents"
+              />
 
               <Separator className="my-4" />
               <div className="flex items-center justify-between text-xs text-muted-foreground">

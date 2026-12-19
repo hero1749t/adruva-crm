@@ -29,7 +29,7 @@ import { CommunicationLog } from "@/components/CommunicationLog";
 import { ClientAIInsights } from "@/components/ClientAIInsights";
 import { ApplyServiceTemplateDialog } from "@/components/ApplyServiceTemplateDialog";
 import { CustomFieldsSection } from "@/components/CustomFieldsSection";
-import { LeadPdfAttachments } from "@/components/leads/LeadPdfAttachments";
+import { EntityDocuments } from "@/components/documents/EntityDocuments";
 import { PropertyMultiSelect } from "@/components/PropertyMultiSelect";
 import { getPropertyOptionLabels, useEntityPropertyOptions } from "@/lib/property-options";
 import { runPaymentAutomationSweep, syncClientAfterInvoiceUpdate } from "@/lib/payment-automation";
@@ -619,14 +619,16 @@ const ClientDetailPage = () => {
                 </div>
               )}
 
-              {/* Linked Lead PDFs */}
-              {((client as any).source_lead_id || client.lead_id) && (
-                <LeadPdfAttachments
-                  leadId={(client as any).source_lead_id || client.lead_id!}
-                  leadName={client.client_name}
-                  canEdit={canManageClient}
-                />
-              )}
+              {/* Client & Linked Lead Documents */}
+              <EntityDocuments
+                entityType="client"
+                entityId={client.id}
+                entityName={client.client_name}
+                leadId={(client as any).source_lead_id || client.lead_id || null}
+                status={client.status}
+                canEdit={canManageClient}
+                title="Client Documents & Drive"
+              />
 
               {/* Task Progress */}
               {totalTasks > 0 && (

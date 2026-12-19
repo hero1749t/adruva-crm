@@ -247,13 +247,20 @@ const MeetingsPage = () => {
     queryKey: ["lead-attachments-counts", leadIds],
     enabled: leadIds.length > 0,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("lead_attachments")
-        .select("id, lead_id, file_name")
-        .in("lead_id", leadIds);
-      if (error) return {} as Record<string, { id: string; file_name: string }[]>;
+      const [legacyRes, docsRes] = await Promise.all([
+        supabase.from("lead_attachments").select("id, lead_id, file_name, file_path").in("lead_id", leadIds),
+        supabase.from("crm_documents").select("id, lead_id, file_name, storage_path").in("lead_id", leadIds),
+      ]);
       const grouped: Record<string, { id: string; file_name: string }[]> = {};
-      for (const row of data || []) {
+      const seen = new Set<string>();
+      for (const row of docsRes.data || []) {
+        if (!row.lead_id) continue;
+        seen.add(`${row.lead_id}:${row.storage_path}`);
+        if (!grouped[row.lead_id]) grouped[row.lead_id] = [];
+        grouped[row.lead_id].push({ id: row.id, file_name: row.file_name });
+      }
+      for (const row of legacyRes.data || []) {
+        if (seen.has(`${row.lead_id}:${row.file_path}`)) continue;
         if (!grouped[row.lead_id]) grouped[row.lead_id] = [];
         grouped[row.lead_id].push({ id: row.id, file_name: row.file_name });
       }
@@ -695,6 +702,7 @@ const MeetingsPage = () => {
             <LeadPdfAttachments
               leadId={pdfLead.id}
               leadName={pdfLead.name}
+              entityType="meeting"
               canEdit={pdfLead.canEdit}
               compact
             />

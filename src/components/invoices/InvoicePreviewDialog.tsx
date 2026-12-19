@@ -36,6 +36,7 @@ import {
   Send,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { EntityDocuments } from "@/components/documents/EntityDocuments";
 
 interface InvoicePreviewDialogProps {
   open: boolean;
@@ -433,6 +434,19 @@ export function InvoicePreviewDialog({
               title={`Invoice ${invoice.invoice_number}`}
               srcDoc={previewHtml}
               className="h-[560px] w-full border-0 bg-white"
+            />
+          </div>
+
+          <div className="rounded-xl border border-border bg-card p-4">
+            <EntityDocuments
+              entityType="invoice"
+              entityId={invoice.id}
+              entityName={invoice.invoice_number}
+              clientId={(invoice as any).client_id || null}
+              status={(invoice as any).payment_status || invoice.status}
+              canEdit={canSend}
+              compact
+              title="Signed Invoice PDFs & Receipts"
             />
           </div>
         </div>

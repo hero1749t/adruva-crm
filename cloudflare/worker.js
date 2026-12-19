@@ -472,6 +472,830 @@ async function handleNotify(request, env) {
   return jsonResponse(request, 200, { success: true, to: recipients, emailId: sendRes.data?.id || null });
 }
 
+const DEFAULT_DRIVE_MODULE_FOLDERS = {
+  lead: "Leads",
+  meeting: "Meetings",
+  client: "Clients",
+  task: "Tasks",
+  invoice: "Invoices",
+  general: "General",
+};
+
+const DRIVE_CATEGORY_LABELS = {
+  proposal: "Proposals",
+  contract: "Contracts",
+  invoice: "Invoices",
+  audit: "Audits & Reports",
+  meeting_notes: "Meeting Notes",
+  asset: "Assets & Briefs",
+  general: "General",
+};
+
+function sanitizeDriveSegment(value, fallback = "General") {
+  const cleaned = String(value || "")
+    .replace(/[\\/\r\n\0<>:"|?*]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 90);
+  return cleaned || fallback;
+}
+
+function formatStatusFolderLabel(status) {
+  const raw = String(status || "").trim();
+  if (!raw) return "Uncategorized";
+  return raw
+    .split(/[_-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1).toLowerCase())
+    .join(" ");
+}
+
+function normalizeDriveConfig(rawConfig = {}) {
+  const moduleFolders = {
+    ...DEFAULT_DRIVE_MODULE_FOLDERS,
+    ...(rawConfig?.moduleFolders && typeof rawConfig.moduleFolders === "object" ? rawConfig.moduleFolders : {}),
+  };
+  return {
+    connected: Boolean(rawConfig?.connected),
+    email: typeof rawConfig?.email === "string" ? rawConfig.email : null,
+    rootFolderId: typeof rawConfig?.rootFolderId === "string" && rawConfig.rootFolderId.trim() ? rawConfig.rootFolderId.trim() : null,
+    rootFolderName: sanitizeDriveSegment(rawConfig?.rootFolderName || "Adruva CRM Documents", "Adruva CRM Documents"),
+    folderStrategy: ["module_entity", "module_entity_category", "category_entity", "status_entity"].includes(rawConfig?.folderStrategy)
+      ? rawConfig.folderStrategy
+      : "module_entity",
+    autoRename: rawConfig?.autoRename !== false,
+    moduleFolders,
+    connectedAt: typeof rawConfig?.connectedAt === "string" ? rawConfig.connectedAt : null,
+  };
+}
+
+function parseDriveSecrets(raw) {
+  if (!raw || typeof raw !== "string") return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+async function supabaseServiceRest(env, fallbackAuthHeader, path, init = {}) {
+  const supabaseUrl = env.SUPABASE_URL || "https://lzlzkruqpmosysdzyzoz.supabase.co";
+  const serviceKey = (env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  const anonKey = env.SUPABASE_ANON_KEY || "sb_publishable_72oiMrzxVRBwkmPQXFSg4Q_p-_YgERo";
+  const headers = {
+    apikey: serviceKey || anonKey,
+    Authorization: serviceKey ? `Bearer ${serviceKey}` : fallbackAuthHeader,
+    "Content-Type": "application/json",
+    ...(init.headers || {}),
+  };
+  return fetch(`${supabaseUrl}/rest/v1/${path}`, { ...init, headers });
+}
+
+async function getDriveIntegrationState(env, fallbackAuthHeader = "") {
+  const resp = await supabaseServiceRest(
+    env,
+    fallbackAuthHeader,
+    "integrations?provider=eq.google_drive&order=updated_at.desc&limit=1&select=id,name,provider,api_key_encrypted,is_active,config"
+  );
+  if (!resp.ok) {
+    return { row: null, secrets: {}, config: normalizeDriveConfig({}) };
+  }
+  const rows = await resp.json().catch(() => []);
+  const row = rows?.[0] || null;
+  const secrets = parseDriveSecrets(row?.api_key_encrypted);
+  const config = normalizeDriveConfig(row?.config || {});
+  return { row, secrets, config };
+}
+
+function resolveGoogleOAuthClient(env, secrets) {
+  const clientId = String(secrets?.clientId || env.GOOGLE_CLIENT_ID || "").trim();
+  const clientSecret = String(secrets?.clientSecret || env.GOOGLE_CLIENT_SECRET || "").trim();
+  return { clientId, clientSecret };
+}
+
+function toBase64Url(bytes) {
+  let binary = "";
+  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  for (let i = 0; i < arr.length; i += 1) binary += String.fromCharCode(arr[i]);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function fromBase64Url(str) {
+  const padded = String(str).replace(/-/g, "+").replace(/_/g, "/") + "===".slice((String(str).length + 3) % 4);
+  const binary = atob(padded);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+async function signOAuthState(env, payload) {
+  const secretText = String(env.DRIVE_STATE_SECRET || env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_ANON_KEY || "adruva-drive-state");
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secretText),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const dataBytes = new TextEncoder().encode(JSON.stringify(payload));
+  const dataPart = toBase64Url(dataBytes);
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(dataPart));
+  return `${dataPart}.${toBase64Url(sig)}`;
+}
+
+async function verifyOAuthState(env, stateToken) {
+  const parts = String(stateToken || "").split(".");
+  if (parts.length !== 2) return null;
+  const [dataPart, sigPart] = parts;
+  const secretText = String(env.DRIVE_STATE_SECRET || env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_ANON_KEY || "adruva-drive-state");
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secretText),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["verify"]
+  );
+  const valid = await crypto.subtle.verify(
+    "HMAC",
+    key,
+    fromBase64Url(sigPart),
+    new TextEncoder().encode(dataPart)
+  );
+  if (!valid) return null;
+  const payload = JSON.parse(new TextDecoder().decode(fromBase64Url(dataPart)));
+  if (!payload?.exp || Date.now() > payload.exp) return null;
+  return payload;
+}
+
+async function getGoogleAccessToken(env, secrets) {
+  const { clientId, clientSecret } = resolveGoogleOAuthClient(env, secrets);
+  const refreshToken = String(secrets?.refreshToken || "").trim();
+  if (!clientId || !clientSecret || !refreshToken) {
+    throw new Error("Google Drive is not connected yet");
+  }
+  const body = new URLSearchParams({
+    client_id: clientId,
+    client_secret: clientSecret,
+    refresh_token: refreshToken,
+    grant_type: "refresh_token",
+  });
+  const resp = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: body.toString(),
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data?.access_token) {
+    throw new Error(data?.error_description || data?.error || "Failed to refresh Google Drive token");
+  }
+  return data.access_token;
+}
+
+function escapeDriveQueryValue(val) {
+  return String(val || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+}
+
+async function findOrCreateDriveFolder(accessToken, folderName, parentId = null) {
+  const cleanName = sanitizeDriveSegment(folderName, "General");
+  const queryParts = [
+    `name = '${escapeDriveQueryValue(cleanName)}'`,
+    "mimeType = 'application/vnd.google-apps.folder'",
+    "trashed = false",
+  ];
+  if (parentId) {
+    queryParts.push(`'${escapeDriveQueryValue(parentId)}' in parents`);
+  } else {
+    queryParts.push("'root' in parents");
+  }
+
+  const searchUrl = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(queryParts.join(" and "))}&fields=files(id,name,webViewLink)&pageSize=5&supportsAllDrives=true&includeItemsFromAllDrives=true`;
+  const searchResp = await fetch(searchUrl, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (searchResp.ok) {
+    const searchData = await searchResp.json().catch(() => ({}));
+    if (Array.isArray(searchData.files) && searchData.files.length > 0) {
+      return searchData.files[0];
+    }
+  }
+
+  const metadata = {
+    name: cleanName,
+    mimeType: "application/vnd.google-apps.folder",
+    ...(parentId ? { parents: [parentId] } : {}),
+  };
+  const createResp = await fetch("https://www.googleapis.com/drive/v3/files?fields=id,name,webViewLink&supportsAllDrives=true", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(metadata),
+  });
+  const created = await createResp.json().catch(() => ({}));
+  if (!createResp.ok || !created?.id) {
+    throw new Error(created?.error?.message || `Failed to create Drive folder "${cleanName}"`);
+  }
+  return created;
+}
+
+function buildFolderPlan(config, { entityType = "general", entityName = "", category = "general", status = "", priority = "", customFolderPath = "" }) {
+  if (customFolderPath && customFolderPath.trim()) {
+    const customSegments = customFolderPath
+      .split("/")
+      .map((s) => sanitizeDriveSegment(s, ""))
+      .filter(Boolean);
+    if (customSegments.length > 0) {
+      return {
+        segments: customSegments,
+        folderPath: [config.rootFolderName, ...customSegments].join(" / "),
+      };
+    }
+  }
+
+  const moduleFolder = sanitizeDriveSegment(config.moduleFolders?.[entityType] || DEFAULT_DRIVE_MODULE_FOLDERS[entityType] || "General");
+  const entitySegment = entityName ? sanitizeDriveSegment(entityName, "") : "";
+  const categoryLabel = sanitizeDriveSegment(DRIVE_CATEGORY_LABELS[category] || category || "General");
+  const statusLabel = status ? formatStatusFolderLabel(status) : "";
+  const prioritySegment = priority ? sanitizeDriveSegment(priority.toUpperCase(), "") : "";
+
+  let segments = [];
+  if (config.folderStrategy === "module_entity_category") {
+    segments = [moduleFolder, entitySegment || "Unlinked", categoryLabel];
+  } else if (config.folderStrategy === "category_entity") {
+    segments = [categoryLabel, entitySegment || moduleFolder];
+  } else if (config.folderStrategy === "status_entity") {
+    segments = [moduleFolder, statusLabel || prioritySegment || "Active", entitySegment || "Unlinked"];
+  } else {
+    segments = entitySegment ? [moduleFolder, entitySegment] : [moduleFolder];
+  }
+
+  const cleanSegments = segments.filter(Boolean);
+  return {
+    segments: cleanSegments,
+    folderPath: [config.rootFolderName, ...cleanSegments].join(" / "),
+  };
+}
+
+function formatDriveFileName(originalName, config, { entityName = "", category = "general" }) {
+  const safeOriginal = String(originalName || "document.pdf").replace(/[\\/\r\n\0<>:"|?*]+/g, "_").trim() || "document.pdf";
+  if (!config.autoRename) return safeOriginal;
+
+  const dotIdx = safeOriginal.lastIndexOf(".");
+  const baseName = dotIdx > 0 ? safeOriginal.slice(0, dotIdx) : safeOriginal;
+  const ext = dotIdx > 0 ? safeOriginal.slice(dotIdx) : "";
+  const datePart = new Date().toISOString().slice(0, 10);
+  const entityPart = entityName ? sanitizeDriveSegment(entityName, "").replace(/\s+/g, "_") : "";
+  const categoryPart = sanitizeDriveSegment(category || "general", "general").replace(/\s+/g, "_");
+
+  const prefix = [entityPart, categoryPart, datePart].filter(Boolean).join("_");
+  if (!prefix) return safeOriginal;
+  if (baseName.startsWith(prefix)) return safeOriginal;
+  return `${prefix}_${baseName.slice(0, 80)}${ext}`;
+}
+
+async function ensureDriveFoldersForPlan(env, fallbackAuthHeader, accessToken, config, segments) {
+  let rootId = config.rootFolderId;
+  let rootUrl = rootId ? `https://drive.google.com/drive/folders/${rootId}` : null;
+  if (!rootId) {
+    const rootFolder = await findOrCreateDriveFolder(accessToken, config.rootFolderName, null);
+    rootId = rootFolder.id;
+    rootUrl = rootFolder.webViewLink || `https://drive.google.com/drive/folders/${rootId}`;
+  }
+
+  let currentParentId = rootId;
+  let currentUrl = rootUrl;
+  let accumulatedPath = config.rootFolderName;
+
+  for (const segment of segments) {
+    accumulatedPath = `${accumulatedPath} / ${segment}`;
+    const cacheResp = await supabaseServiceRest(
+      env,
+      fallbackAuthHeader,
+      `drive_folder_cache?root_folder_id=eq.${encodeURIComponent(rootId)}&folder_path=eq.${encodeURIComponent(accumulatedPath)}&limit=1&select=drive_folder_id,drive_folder_url`
+    ).catch(() => null);
+    const cachedRows = cacheResp?.ok ? await cacheResp.json().catch(() => []) : [];
+    const cached = cachedRows?.[0];
+
+    let resolvedId = cached?.drive_folder_id || null;
+    let resolvedUrl = cached?.drive_folder_url || null;
+
+    if (resolvedId) {
+      const checkResp = await fetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(resolvedId)}?fields=id,trashed,webViewLink&supportsAllDrives=true`,
+        { headers: { Authorization: `Bearer ${accessToken}` } }
+      );
+      const checkData = checkResp.ok ? await checkResp.json().catch(() => null) : null;
+      if (!checkData?.id || checkData?.trashed) {
+        resolvedId = null;
+      } else {
+        resolvedUrl = checkData.webViewLink || resolvedUrl;
+      }
+    }
+
+    if (!resolvedId) {
+      const folder = await findOrCreateDriveFolder(accessToken, segment, currentParentId);
+      resolvedId = folder.id;
+      resolvedUrl = folder.webViewLink || `https://drive.google.com/drive/folders/${resolvedId}`;
+      await supabaseServiceRest(env, fallbackAuthHeader, "drive_folder_cache?on_conflict=root_folder_id,folder_path", {
+        method: "POST",
+        headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+        body: JSON.stringify({
+          root_folder_id: rootId,
+          folder_path: accumulatedPath,
+          drive_folder_id: resolvedId,
+          drive_folder_url: resolvedUrl,
+          updated_at: new Date().toISOString(),
+        }),
+      }).catch(() => undefined);
+    }
+
+    currentParentId = resolvedId;
+    currentUrl = resolvedUrl;
+  }
+
+  return {
+    rootFolderId: rootId,
+    targetFolderId: currentParentId,
+    folderPath: accumulatedPath,
+    folderUrl: currentUrl,
+  };
+}
+
+async function uploadBytesToGoogleDrive(accessToken, folderId, fileName, mimeType, bytes) {
+  const boundary = `adruva_drive_${crypto.randomUUID().replace(/-/g, "")}`;
+  const metadataPart = JSON.stringify({
+    name: fileName,
+    parents: folderId ? [folderId] : undefined,
+  });
+
+  const encoder = new TextEncoder();
+  const headerBytes = encoder.encode(
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadataPart}\r\n--${boundary}\r\nContent-Type: ${mimeType || "application/octet-stream"}\r\n\r\n`
+  );
+  const footerBytes = encoder.encode(`\r\n--${boundary}--`);
+  const fileBytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+
+  const combined = new Uint8Array(headerBytes.length + fileBytes.length + footerBytes.length);
+  combined.set(headerBytes, 0);
+  combined.set(fileBytes, headerBytes.length);
+  combined.set(footerBytes, headerBytes.length + fileBytes.length);
+
+  const resp = await fetch(
+    "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,mimeType,size,webViewLink,webContentLink,parents",
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": `multipart/related; boundary=${boundary}`,
+      },
+      body: combined,
+    }
+  );
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data?.id) {
+    throw new Error(data?.error?.message || "Google Drive file upload failed");
+  }
+  return data;
+}
+
+async function handleDriveStatus(request, env) {
+  const authHeader = request.headers.get("authorization") || "";
+  const caller = await verifyCaller(env, authHeader);
+  if (!caller.ok) return jsonResponse(request, caller.status, { error: caller.error });
+
+  const { row, secrets, config } = await getDriveIntegrationState(env, authHeader);
+  const { clientId, clientSecret } = resolveGoogleOAuthClient(env, secrets);
+  const connected = Boolean(row?.is_active && config.connected && secrets?.refreshToken && clientId && clientSecret);
+
+  return jsonResponse(request, 200, {
+    connected,
+    isActive: Boolean(row?.is_active),
+    email: config.email,
+    hasClientCredentials: Boolean(clientId && clientSecret),
+    clientIdConfigured: Boolean(clientId),
+    rootFolderId: config.rootFolderId,
+    rootFolderName: config.rootFolderName,
+    rootFolderUrl: config.rootFolderId ? `https://drive.google.com/drive/folders/${config.rootFolderId}` : null,
+    folderStrategy: config.folderStrategy,
+    autoRename: config.autoRename,
+    moduleFolders: config.moduleFolders,
+    connectedAt: config.connectedAt,
+  });
+}
+
+async function handleDriveOAuthUrl(request, env) {
+  const authHeader = request.headers.get("authorization") || "";
+  const caller = await verifyCaller(env, authHeader);
+  if (!caller.ok) return jsonResponse(request, caller.status, { error: caller.error });
+  if (caller.profile.role !== "owner") {
+    return jsonResponse(request, 403, { error: "Only the CRM owner can connect Google Drive" });
+  }
+
+  const body = await request.json().catch(() => ({}));
+  const { row, secrets } = await getDriveIntegrationState(env, authHeader);
+  const clientId = String(body?.clientId || secrets?.clientId || env.GOOGLE_CLIENT_ID || "").trim();
+  const clientSecret = String(body?.clientSecret || secrets?.clientSecret || env.GOOGLE_CLIENT_SECRET || "").trim();
+  if (!clientId || !clientSecret) {
+    return jsonResponse(request, 400, { error: "Google OAuth Client ID and Client Secret are required first." });
+  }
+
+  const origin = new URL(request.url).origin;
+  const redirectUri = `${origin}/api/drive/oauth/callback`;
+  const state = await signOAuthState(env, {
+    uid: caller.user.id,
+    origin,
+    integrationId: row?.id || null,
+    exp: Date.now() + 15 * 60 * 1000,
+  });
+
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    response_type: "code",
+    access_type: "offline",
+    prompt: "consent",
+    include_granted_scopes: "true",
+    scope: [
+      "https://www.googleapis.com/auth/drive.file",
+      "https://www.googleapis.com/auth/userinfo.email",
+    ].join(" "),
+    state,
+  });
+
+  return jsonResponse(request, 200, {
+    authUrl: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
+    redirectUri,
+  });
+}
+
+async function handleDriveOAuthCallback(request, env, url) {
+  const origin = url.origin;
+  const redirectWithStatus = (status, reason = "") => {
+    const dest = new URL(`${origin}/integrations`);
+    dest.searchParams.set("drive", status);
+    if (reason) dest.searchParams.set("reason", reason.slice(0, 180));
+    return Response.redirect(dest.toString(), 302);
+  };
+
+  const oauthError = url.searchParams.get("error");
+  if (oauthError) {
+    return redirectWithStatus("error", oauthError);
+  }
+
+  const code = url.searchParams.get("code");
+  const stateToken = url.searchParams.get("state");
+  const state = await verifyOAuthState(env, stateToken);
+  if (!code || !state) {
+    return redirectWithStatus("error", "Invalid or expired Google OAuth session");
+  }
+
+  const { row, secrets, config } = await getDriveIntegrationState(env);
+  const { clientId, clientSecret } = resolveGoogleOAuthClient(env, secrets);
+  if (!clientId || !clientSecret) {
+    return redirectWithStatus("error", "Missing Google OAuth client credentials");
+  }
+
+  const tokenResp = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      code,
+      client_id: clientId,
+      client_secret: clientSecret,
+      redirect_uri: `${origin}/api/drive/oauth/callback`,
+      grant_type: "authorization_code",
+    }).toString(),
+  });
+  const tokenData = await tokenResp.json().catch(() => ({}));
+  if (!tokenResp.ok || !tokenData?.access_token) {
+    return redirectWithStatus("error", tokenData?.error_description || tokenData?.error || "OAuth token exchange failed");
+  }
+
+  const refreshToken = String(tokenData.refresh_token || secrets?.refreshToken || "").trim();
+  if (!refreshToken) {
+    return redirectWithStatus("error", "Google did not return a refresh token. Please remove app access in Google Account and reconnect.");
+  }
+
+  let email = config.email;
+  try {
+    const userResp = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
+      headers: { Authorization: `Bearer ${tokenData.access_token}` },
+    });
+    if (userResp.ok) {
+      const userData = await userResp.json();
+      if (userData?.email) email = userData.email;
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  let rootFolderId = config.rootFolderId;
+  if (!rootFolderId) {
+    const rootFolder = await findOrCreateDriveFolder(tokenData.access_token, config.rootFolderName, null).catch(() => null);
+    if (rootFolder?.id) rootFolderId = rootFolder.id;
+  }
+
+  const nextSecrets = {
+    ...secrets,
+    clientId,
+    clientSecret,
+    refreshToken,
+  };
+  const nextConfig = {
+    ...config,
+    connected: true,
+    email,
+    rootFolderId,
+    connectedAt: new Date().toISOString(),
+  };
+
+  if (row?.id) {
+    await supabaseServiceRest(env, "", `integrations?id=eq.${encodeURIComponent(row.id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        is_active: true,
+        api_key_encrypted: JSON.stringify(nextSecrets),
+        config: nextConfig,
+        updated_at: new Date().toISOString(),
+      }),
+    });
+  } else {
+    await supabaseServiceRest(env, "", "integrations", {
+      method: "POST",
+      body: JSON.stringify({
+        name: "Google Drive Storage",
+        provider: "google_drive",
+        api_key_encrypted: JSON.stringify(nextSecrets),
+        is_active: true,
+        config: nextConfig,
+        created_by: state.uid || null,
+      }),
+    });
+  }
+
+  return redirectWithStatus("connected");
+}
+
+async function handleDriveTestOrEnsureRoot(request, env, createFolders = false) {
+  const authHeader = request.headers.get("authorization") || "";
+  const caller = await verifyCaller(env, authHeader);
+  if (!caller.ok) return jsonResponse(request, caller.status, { error: caller.error });
+  if (caller.profile.role !== "owner" && caller.profile.role !== "admin") {
+    return jsonResponse(request, 403, { error: "Only owners and admins can manage Drive folders" });
+  }
+
+  const body = await request.json().catch(() => ({}));
+  const { row, secrets, config } = await getDriveIntegrationState(env, authHeader);
+  const accessToken = await getGoogleAccessToken(env, secrets);
+
+  const effectiveConfig = normalizeDriveConfig({
+    ...config,
+    ...(body?.rootFolderName ? { rootFolderName: body.rootFolderName } : {}),
+    ...(body?.rootFolderId !== undefined ? { rootFolderId: body.rootFolderId } : {}),
+  });
+
+  let rootFolderId = effectiveConfig.rootFolderId;
+  let rootFolderUrl = rootFolderId ? `https://drive.google.com/drive/folders/${rootFolderId}` : null;
+  if (rootFolderId) {
+    const checkResp = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(rootFolderId)}?fields=id,name,trashed,webViewLink&supportsAllDrives=true`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    const checkData = await checkResp.json().catch(() => ({}));
+    if (!checkResp.ok || !checkData?.id || checkData?.trashed) {
+      rootFolderId = null;
+    } else {
+      rootFolderUrl = checkData.webViewLink || rootFolderUrl;
+    }
+  }
+  if (!rootFolderId) {
+    const createdRoot = await findOrCreateDriveFolder(accessToken, effectiveConfig.rootFolderName, null);
+    rootFolderId = createdRoot.id;
+    rootFolderUrl = createdRoot.webViewLink || `https://drive.google.com/drive/folders/${rootFolderId}`;
+  }
+
+  const createdModuleFolders = [];
+  if (createFolders) {
+    for (const [moduleKey, folderLabel] of Object.entries(effectiveConfig.moduleFolders)) {
+      const f = await findOrCreateDriveFolder(accessToken, folderLabel, rootFolderId);
+      createdModuleFolders.push({ module: moduleKey, name: f.name, id: f.id, url: f.webViewLink });
+    }
+  }
+
+  if (row?.id) {
+    await supabaseServiceRest(env, authHeader, `integrations?id=eq.${encodeURIComponent(row.id)}`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        config: {
+          ...effectiveConfig,
+          rootFolderId,
+        },
+        updated_at: new Date().toISOString(),
+      }),
+    });
+  }
+
+  return jsonResponse(request, 200, {
+    ok: true,
+    email: effectiveConfig.email,
+    rootFolderId,
+    rootFolderName: effectiveConfig.rootFolderName,
+    rootFolderUrl,
+    moduleFolders: createdModuleFolders,
+  });
+}
+
+async function handleDriveDisconnect(request, env) {
+  const authHeader = request.headers.get("authorization") || "";
+  const caller = await verifyCaller(env, authHeader);
+  if (!caller.ok) return jsonResponse(request, caller.status, { error: caller.error });
+  if (caller.profile.role !== "owner") {
+    return jsonResponse(request, 403, { error: "Only owners can disconnect Google Drive" });
+  }
+
+  const { row, secrets, config } = await getDriveIntegrationState(env, authHeader);
+  if (!row?.id) return jsonResponse(request, 200, { ok: true });
+
+  const nextSecrets = { ...secrets };
+  delete nextSecrets.refreshToken;
+
+  await supabaseServiceRest(env, authHeader, `integrations?id=eq.${encodeURIComponent(row.id)}`, {
+    method: "PATCH",
+    body: JSON.stringify({
+      is_active: false,
+      api_key_encrypted: JSON.stringify(nextSecrets),
+      config: { ...config, connected: false, email: null, connectedAt: null },
+      updated_at: new Date().toISOString(),
+    }),
+  });
+
+  return jsonResponse(request, 200, { ok: true });
+}
+
+async function handleDriveUpload(request, env) {
+  const authHeader = request.headers.get("authorization") || "";
+  const caller = await verifyCaller(env, authHeader);
+  if (!caller.ok) return jsonResponse(request, caller.status, { error: caller.error });
+
+  const formData = await request.formData().catch(() => null);
+  const file = formData?.get("file");
+  if (!file || typeof file === "string") {
+    return jsonResponse(request, 400, { error: "Valid document file is required" });
+  }
+
+  const entityType = String(formData?.get("entityType") || "general").trim().toLowerCase();
+  const entityId = String(formData?.get("entityId") || "").trim();
+  const entityName = String(formData?.get("entityName") || "").trim();
+  const category = String(formData?.get("category") || "general").trim().toLowerCase();
+  const status = String(formData?.get("status") || "").trim();
+  const priority = String(formData?.get("priority") || "").trim();
+  const customFolderPath = String(formData?.get("customFolderPath") || "").trim();
+
+  const { row, secrets, config } = await getDriveIntegrationState(env, authHeader);
+  const { clientId, clientSecret } = resolveGoogleOAuthClient(env, secrets);
+  const driveReady = Boolean(row?.is_active && config.connected && secrets?.refreshToken && clientId && clientSecret);
+
+  const plan = buildFolderPlan(config, {
+    entityType,
+    entityName,
+    category,
+    status,
+    priority,
+    customFolderPath,
+  });
+  const targetFileName = formatDriveFileName(file.name, config, { entityName, category });
+  const bytes = await file.arrayBuffer();
+  const mimeType = file.type || "application/pdf";
+
+  if (driveReady) {
+    const accessToken = await getGoogleAccessToken(env, secrets);
+    const folderInfo = await ensureDriveFoldersForPlan(env, authHeader, accessToken, config, plan.segments);
+    const uploaded = await uploadBytesToGoogleDrive(accessToken, folderInfo.targetFolderId, targetFileName, mimeType, bytes);
+
+    return jsonResponse(request, 200, {
+      storageProvider: "google_drive",
+      storagePath: `gdrive:${uploaded.id}`,
+      fileName: uploaded.name || targetFileName,
+      originalFileName: file.name || targetFileName,
+      mimeType: uploaded.mimeType || mimeType,
+      fileSize: Number(uploaded.size || file.size || bytes.byteLength),
+      driveFileId: uploaded.id,
+      driveFolderId: folderInfo.targetFolderId,
+      driveFolderPath: folderInfo.folderPath,
+      driveWebViewLink: uploaded.webViewLink || `https://drive.google.com/file/d/${uploaded.id}/view`,
+      driveDownloadLink: uploaded.webContentLink || null,
+    });
+  }
+
+  if (env.R2_BUCKET) {
+    const safeOrig = String(file.name || "document.pdf").replace(/[^a-zA-Z0-9._-]/g, "_");
+    const safeKeyPrefix = [entityType || "general", entityId || "unlinked"]
+      .map((p) => p.replace(/[^a-zA-Z0-9._-]/g, "_"))
+      .join("/");
+    const key = `crm-docs/${safeKeyPrefix}/${Date.now()}-${safeOrig}`;
+    await env.R2_BUCKET.put(key, bytes, {
+      httpMetadata: { contentType: mimeType },
+      customMetadata: {
+        entityType,
+        entityId,
+        category,
+        originalName: file.name || safeOrig,
+        uploadedBy: caller.user.id,
+      },
+    });
+    return jsonResponse(request, 200, {
+      storageProvider: "r2",
+      storagePath: `r2:${key}`,
+      fileName: targetFileName,
+      originalFileName: file.name || safeOrig,
+      mimeType,
+      fileSize: file.size || bytes.byteLength,
+      driveFileId: null,
+      driveFolderId: null,
+      driveFolderPath: plan.folderPath,
+      driveWebViewLink: null,
+      driveDownloadLink: null,
+    });
+  }
+
+  return jsonResponse(request, 503, { error: "Neither Google Drive nor R2 storage is configured." });
+}
+
+async function handleDriveFileGet(request, env, url) {
+  const authHeader = request.headers.get("authorization") || "";
+  const caller = await verifyCaller(env, authHeader);
+  if (!caller.ok) return jsonResponse(request, caller.status, { error: caller.error });
+
+  const fileId = String(url.searchParams.get("fileId") || "").replace(/^gdrive:/, "").trim();
+  if (!fileId || fileId.includes("/") || fileId.includes("..")) {
+    return jsonResponse(request, 400, { error: "Invalid Google Drive fileId" });
+  }
+
+  const { secrets } = await getDriveIntegrationState(env, authHeader);
+  const accessToken = await getGoogleAccessToken(env, secrets);
+
+  const metaResp = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?fields=id,name,mimeType&supportsAllDrives=true`,
+    { headers: { Authorization: `Bearer ${accessToken}` } }
+  );
+  if (!metaResp.ok) {
+    return jsonResponse(request, metaResp.status === 404 ? 404 : 502, { error: "File not found in Google Drive" });
+  }
+  const meta = await metaResp.json().catch(() => ({}));
+
+  const mediaResp = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`,
+    { headers: { Authorization: `Bearer ${accessToken}` } }
+  );
+  if (!mediaResp.ok) {
+    return jsonResponse(request, 502, { error: "Failed to stream file from Google Drive" });
+  }
+
+  const fileName = (url.searchParams.get("name") || meta?.name || "document.pdf").replace(/["\r\n]/g, "_");
+  const download = url.searchParams.get("download") === "1";
+  return new Response(mediaResp.body, {
+    status: 200,
+    headers: {
+      ...corsHeaders(request),
+      "Content-Type": meta?.mimeType || mediaResp.headers.get("content-type") || "application/pdf",
+      "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${fileName}"`,
+      "Cache-Control": "private, max-age=300",
+    },
+  });
+}
+
+async function handleDriveFileDelete(request, env, url) {
+  const authHeader = request.headers.get("authorization") || "";
+  const caller = await verifyCaller(env, authHeader);
+  if (!caller.ok) return jsonResponse(request, caller.status, { error: caller.error });
+
+  const fileId = String(url.searchParams.get("fileId") || "").replace(/^gdrive:/, "").trim();
+  if (!fileId || fileId.includes("/") || fileId.includes("..")) {
+    return jsonResponse(request, 400, { error: "Invalid Google Drive fileId" });
+  }
+
+  const { secrets } = await getDriveIntegrationState(env, authHeader);
+  const accessToken = await getGoogleAccessToken(env, secrets);
+  const resp = await fetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`,
+    {
+      method: "PATCH",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ trashed: true }),
+    }
+  );
+  if (!resp.ok && resp.status !== 404) {
+    const err = await resp.json().catch(() => ({}));
+    return jsonResponse(request, 502, { error: err?.error?.message || "Failed to remove file from Google Drive" });
+  }
+  return jsonResponse(request, 200, { ok: true, trashed: fileId });
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === "OPTIONS") {
@@ -479,30 +1303,62 @@ export default {
     }
 
     const url = new URL(request.url);
-    if (url.pathname === "/api/health") {
-      return jsonResponse(request, 200, { ok: true, runtime: "cloudflare-workers" });
+    try {
+      if (url.pathname === "/api/health") {
+        return jsonResponse(request, 200, { ok: true, runtime: "cloudflare-workers" });
+      }
+      if (url.pathname === "/api/send-invoice" && request.method === "POST") {
+        return handleSendInvoice(request, env);
+      }
+      if (url.pathname === "/api/weekly-report" && request.method === "POST") {
+        return handleWeeklyReport(request, env);
+      }
+      if (url.pathname === "/api/notify" && request.method === "POST") {
+        return handleNotify(request, env);
+      }
+      if (url.pathname === "/api/files/upload" && request.method === "POST") {
+        return handleFileUpload(request, env);
+      }
+      if (url.pathname === "/api/files/view" && request.method === "GET") {
+        return handleFileView(request, env, url);
+      }
+      if (url.pathname === "/api/files" && request.method === "DELETE") {
+        return handleFileDelete(request, env, url);
+      }
+      if (url.pathname === "/api/drive/status" && request.method === "GET") {
+        return handleDriveStatus(request, env);
+      }
+      if (url.pathname === "/api/drive/oauth/url" && request.method === "POST") {
+        return handleDriveOAuthUrl(request, env);
+      }
+      if (url.pathname === "/api/drive/oauth/callback" && request.method === "GET") {
+        return handleDriveOAuthCallback(request, env, url);
+      }
+      if (url.pathname === "/api/drive/test" && request.method === "POST") {
+        return handleDriveTestOrEnsureRoot(request, env, false);
+      }
+      if (url.pathname === "/api/drive/folders/create" && request.method === "POST") {
+        return handleDriveTestOrEnsureRoot(request, env, true);
+      }
+      if (url.pathname === "/api/drive/disconnect" && request.method === "POST") {
+        return handleDriveDisconnect(request, env);
+      }
+      if (url.pathname === "/api/drive/upload" && request.method === "POST") {
+        return handleDriveUpload(request, env);
+      }
+      if (url.pathname === "/api/drive/file" && request.method === "GET") {
+        return handleDriveFileGet(request, env, url);
+      }
+      if (url.pathname === "/api/drive/file" && request.method === "DELETE") {
+        return handleDriveFileDelete(request, env, url);
+      }
+      if (env.ASSETS) {
+        return env.ASSETS.fetch(request);
+      }
+      return jsonResponse(request, 404, { error: "Assets binding not configured" });
+    } catch (err) {
+      console.log(JSON.stringify({ level: "error", route: url.pathname, error: err?.message || String(err) }));
+      return jsonResponse(request, 500, { error: err?.message || "Internal server error" });
     }
-    if (url.pathname === "/api/send-invoice" && request.method === "POST") {
-      return handleSendInvoice(request, env);
-    }
-    if (url.pathname === "/api/weekly-report" && request.method === "POST") {
-      return handleWeeklyReport(request, env);
-    }
-    if (url.pathname === "/api/notify" && request.method === "POST") {
-      return handleNotify(request, env);
-    }
-    if (url.pathname === "/api/files/upload" && request.method === "POST") {
-      return handleFileUpload(request, env);
-    }
-    if (url.pathname === "/api/files/view" && request.method === "GET") {
-      return handleFileView(request, env, url);
-    }
-    if (url.pathname === "/api/files" && request.method === "DELETE") {
-      return handleFileDelete(request, env, url);
-    }
-    if (env.ASSETS) {
-      return env.ASSETS.fetch(request);
-    }
-    return jsonResponse(request, 404, { error: "Assets binding not configured" });
   },
 };

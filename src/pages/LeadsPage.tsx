@@ -244,13 +244,19 @@ const LeadsPage = () => {
     queryKey: ["lead-attachments-counts", leadIds],
     enabled: leadIds.length > 0,
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("lead_attachments")
-        .select("lead_id")
-        .in("lead_id", leadIds);
-      if (error) return {} as Record<string, number>;
+      const [legacyRes, docsRes] = await Promise.all([
+        supabase.from("lead_attachments").select("lead_id, file_path").in("lead_id", leadIds),
+        supabase.from("crm_documents").select("lead_id, storage_path").in("lead_id", leadIds),
+      ]);
       const counts: Record<string, number> = {};
-      for (const row of data || []) {
+      const seen = new Set<string>();
+      for (const row of docsRes.data || []) {
+        if (!row.lead_id) continue;
+        seen.add(`${row.lead_id}:${row.storage_path}`);
+        counts[row.lead_id] = (counts[row.lead_id] || 0) + 1;
+      }
+      for (const row of legacyRes.data || []) {
+        if (seen.has(`${row.lead_id}:${row.file_path}`)) continue;
         counts[row.lead_id] = (counts[row.lead_id] || 0) + 1;
       }
       return counts;

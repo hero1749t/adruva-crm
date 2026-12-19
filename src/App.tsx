@@ -22,6 +22,7 @@ const ClientsPage = lazy(routeLoaders.clients);
 const ClientDetailPage = lazy(routeLoaders.clientDetail);
 const TasksPage = lazy(routeLoaders.tasks);
 const CalendarPage = lazy(routeLoaders.calendar);
+const DocumentsPage = lazy(routeLoaders.documents);
 const TeamPage = lazy(routeLoaders.team);
 const SettingsPage = lazy(routeLoaders.settings);
 const LogsPage = lazy(routeLoaders.logs);
@@ -66,6 +67,7 @@ const App = () => (
                   <Route path="clients/:id" element={<ProtectedRoute resource="clients" routeName="Client Detail"><ClientDetailPage /></ProtectedRoute>} />
                   <Route path="tasks" element={<ProtectedRoute resource="tasks" routeName="Tasks"><TasksPage /></ProtectedRoute>} />
                   <Route path="calendar" element={<CalendarPage />} />
+                  <Route path="documents" element={<DocumentsPage />} />
                   <Route path="payments" element={<ProtectedRoute anyResources={["payments", "invoices"]} routeName="Payments"><PaymentsPage /></ProtectedRoute>} />
                   <Route path="integrations" element={<ProtectedRoute resource="integrations" routeName="Integrations"><IntegrationsPage /></ProtectedRoute>} />
                   <Route path="team" element={<ProtectedRoute anyResources={["team", "roles"]} routeName="Team"><TeamPage /></ProtectedRoute>} />
