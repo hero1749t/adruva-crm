@@ -495,11 +495,11 @@ const LeadDetailPage = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
-        <Button variant="ghost" size="sm" onClick={() => navigate("/leads")} className="gap-2 text-muted-foreground self-start">
-          <ArrowLeft className="h-4 w-4" /> Back
-        </Button>
-        <div className="flex flex-1 min-w-0 items-center gap-3">
+      <div className="space-y-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <Button variant="ghost" size="sm" onClick={() => navigate("/leads")} className="shrink-0 gap-1.5 text-muted-foreground">
+            <ArrowLeft className="h-4 w-4" /> Back
+          </Button>
           <CompanyLogoAvatar
             companyName={lead.company_name}
             leadName={lead.name}
@@ -514,7 +514,7 @@ const LeadDetailPage = () => {
             )}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 self-start">
+        <div className="flex flex-wrap items-center gap-2">
           {lead.website_url && (
             <Button asChild variant="outline" size="sm" className="gap-1.5">
               <a href={formatExternalHref(lead.website_url)} target="_blank" rel="noopener noreferrer">
