@@ -18,6 +18,7 @@ import { MeetingQualificationDialog } from "@/components/leads/MeetingQualificat
 import { LeadLostDialog, markLeadsAsLost } from "@/components/leads/LeadLostDialog";
 import { LeadEvidenceDialog, type LeadEvidenceDialogMode } from "@/components/leads/LeadEvidenceDialog";
 import { LeadTimerBadge } from "@/components/leads/LeadTimerBadge";
+import { HourglassRingTimer } from "@/components/leads/HourglassRingTimer";
 import { CompanyLogoAvatar } from "@/components/leads/BrandSquircleIcons";
 import { LeadContactCard } from "@/components/leads/LeadContactCard";
 import NewTaskDialog from "@/components/NewTaskDialog";
@@ -908,7 +909,7 @@ const LeadDetailPage = () => {
               </div>
             </div>
 
-            {/* Prominent SLA Timer Ring Card (live countdown + exact mockup match) */}
+            {/* Prominent SLA Timer Card (Circular Progress Ring + Animated Hourglass) */}
             {(() => {
               const timer = computeLeadStageTimer(lead);
               if (!timer) return null;
@@ -929,58 +930,44 @@ const LeadDetailPage = () => {
                     minute: "2-digit",
                   })}`
                 : timer.schedulerLabel;
-              const strokeColor = isOverdue ? "#EF4444" : isEmerald ? "#10B981" : isNeutral ? "#64748B" : "#F59E0B";
-              const trackColor = isOverdue
-                ? "rgba(239,68,68,0.2)"
-                : isEmerald
-                  ? "rgba(16,185,129,0.2)"
-                  : isNeutral
-                    ? "rgba(100,116,139,0.2)"
-                    : "rgba(245,158,11,0.2)";
-              const circumference = 2 * Math.PI * 18;
               const windowMs = 24 * 3600_000;
-              const progress =
+              const remainingRatio =
                 timer.remainingMs === null
-                  ? 0.15
+                  ? 0.65
                   : isOverdue
-                    ? 1
-                    : Math.max(0.08, Math.min(1, timer.remainingMs / windowMs));
-              const dashOffset = circumference * (1 - progress);
+                    ? 0
+                    : Math.max(0, Math.min(1, timer.remainingMs / windowMs));
+              const elapsedRatio = 1 - remainingRatio;
+              const ringTone: "emerald" | "amber" | "red" | "neutral" = isOverdue
+                ? "red"
+                : isEmerald
+                  ? "emerald"
+                  : isNeutral
+                    ? "neutral"
+                    : "amber";
               return (
                 <div
                   className={cn(
                     "flex items-center gap-3.5 rounded-xl border p-3.5",
                     isOverdue
-                      ? "border-destructive/40 bg-destructive/10 text-destructive"
+                      ? "border-red-300 bg-red-50 text-red-900 dark:border-red-500/40 dark:bg-red-500/10 dark:text-red-300"
                       : isEmerald
-                        ? "border-emerald-500/35 bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400"
+                        ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-500/35 dark:bg-emerald-500/10 dark:text-emerald-300"
                         : isNeutral
-                          ? "border-border bg-muted/40 text-muted-foreground"
-                          : "border-amber-500/35 bg-amber-50 text-amber-700 dark:border-[#F59E0B]/35 dark:bg-[#1B1712] dark:text-[#FBBF24]"
+                          ? "border-border bg-muted/60 text-foreground dark:bg-muted/30 dark:text-muted-foreground"
+                          : "border-amber-300 bg-amber-50 text-amber-900 dark:border-[#F59E0B]/40 dark:bg-[#1B1712] dark:text-[#FBBF24]"
                   )}
                 >
-                  <div className="relative flex h-11 w-11 shrink-0 items-center justify-center">
-                    <svg className="h-11 w-11 -rotate-90" viewBox="0 0 44 44">
-                      <circle cx="22" cy="22" r="18" fill="none" stroke={trackColor} strokeWidth="3.5" />
-                      <circle
-                        cx="22"
-                        cy="22"
-                        r="18"
-                        fill="none"
-                        stroke={strokeColor}
-                        strokeWidth="3.5"
-                        strokeLinecap="round"
-                        strokeDasharray={circumference}
-                        strokeDashoffset={dashOffset}
-                      />
-                    </svg>
-                    <Clock className="absolute h-4 w-4" />
-                  </div>
+                  <HourglassRingTimer
+                    elapsedRatio={elapsedRatio}
+                    tone={ringTone}
+                    isOverdue={isOverdue}
+                  />
                   <div className="min-w-0 flex-1">
-                    <p className="font-display text-lg font-bold leading-tight tracking-tight text-foreground tabular-nums">
+                    <p className="font-display text-lg font-bold leading-tight tracking-tight text-slate-900 dark:text-white tabular-nums">
                       {headline}
                     </p>
-                    <p className="mt-0.5 truncate text-[11px] opacity-85">
+                    <p className="mt-0.5 truncate text-[11px] font-medium opacity-90">
                       {subtitle}
                     </p>
                   </div>

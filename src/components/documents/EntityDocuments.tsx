@@ -422,7 +422,7 @@ export function EntityDocuments({
                 value={selectedCategory}
                 onValueChange={(v) => setSelectedCategory(v as DocumentCategory)}
               >
-                <SelectTrigger className="h-8 w-[170px] border-border bg-background text-xs">
+                <SelectTrigger className="h-8 w-[180px] border-border bg-background text-xs">
                   <SelectValue placeholder="Category" />
                 </SelectTrigger>
                 <SelectContent>
@@ -433,10 +433,6 @@ export function EntityDocuments({
                   ))}
                 </SelectContent>
               </Select>
-              <span className="truncate text-[11px] text-muted-foreground" title={destinationPreview.folderPath}>
-                <FolderOpen className="mr-1 inline h-3 w-3 text-primary" />
-                {destinationPreview.folderPath}
-              </span>
             </div>
 
             <div>
