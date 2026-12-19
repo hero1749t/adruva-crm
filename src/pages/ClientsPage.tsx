@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -26,13 +26,27 @@ const clientStatusConfig: Record<string, { label: string; color: string }> = {
 };
 
 const ClientsPage = () => {
+  const [searchParams] = useSearchParams();
+  const initialStatus = searchParams.get("status");
+  const initialAssigned = searchParams.get("assigned");
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebounce(search, 400);
   const [page, setPage] = useState(1);
+  const [statusFilter, setStatusFilter] = useState<string>(
+    initialStatus && initialStatus in clientStatusConfig ? initialStatus : "all"
+  );
   const [healthFilter, setHealthFilter] = useState<string>("all");
-  const [assignedFilter, setAssignedFilter] = useState<string>("all");
+  const [assignedFilter, setAssignedFilter] = useState<string>(initialAssigned || "all");
   const perPage = 25;
   const navigate = useNavigate();
+
+  useEffect(() => {
+    const paramStatus = searchParams.get("status");
+    const paramAssigned = searchParams.get("assigned");
+    setStatusFilter(paramStatus && paramStatus in clientStatusConfig ? paramStatus : "all");
+    setAssignedFilter(paramAssigned || "all");
+    setPage(1);
+  }, [searchParams]);
   const [showNewClient, setShowNewClient] = useState(false);
   const { profile } = useAuth();
   const queryClient = useQueryClient();
@@ -54,7 +68,7 @@ const ClientsPage = () => {
   });
 
   const { data, isLoading } = useQuery({
-    queryKey: ["clients", debouncedSearch, assignedFilter, page],
+    queryKey: ["clients", debouncedSearch, statusFilter, assignedFilter, page],
     queryFn: async () => {
       const from = (page - 1) * perPage;
       const to = from + perPage - 1;
@@ -69,6 +83,10 @@ const ClientsPage = () => {
         query = query.eq("assigned_manager", profile.id);
       } else if (visibilityMode === "own_or_unassigned" && profile?.id) {
         query = query.or(`assigned_manager.eq.${profile.id},assigned_manager.is.null`);
+      }
+
+      if (statusFilter !== "all") {
+        query = query.eq("status", statusFilter as any);
       }
 
       if (debouncedSearch) {
@@ -145,6 +163,9 @@ const ClientsPage = () => {
                 if (debouncedSearch) {
                   exportQuery = exportQuery.or(`client_name.ilike.%${debouncedSearch}%,company_name.ilike.%${debouncedSearch}%,email.ilike.%${debouncedSearch}%`);
                 }
+                if (statusFilter !== "all") {
+                  exportQuery = exportQuery.eq("status", statusFilter as any);
+                }
                 if (visibilityMode === "all" && assignedFilter !== "all") {
                   exportQuery = assignedFilter === "unassigned"
                     ? exportQuery.is("assigned_manager", null)
@@ -199,6 +220,18 @@ const ClientsPage = () => {
             className="h-9 border-border bg-muted/30 pl-9 text-sm"
           />
         </div>
+        <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v); setPage(1); }}>
+          <SelectTrigger className="h-9 w-40 border-border bg-muted/30 text-sm">
+            <SelectValue placeholder="All Status" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Status</SelectItem>
+            <SelectItem value="new">New / Onboarding</SelectItem>
+            <SelectItem value="active">Active</SelectItem>
+            <SelectItem value="paused">Paused</SelectItem>
+            <SelectItem value="completed">Completed</SelectItem>
+          </SelectContent>
+        </Select>
         <Select value={healthFilter} onValueChange={(v) => { setHealthFilter(v); setPage(1); }}>
           <SelectTrigger className="h-9 w-40 border-border bg-muted/30 text-sm">
             <SelectValue placeholder="All Health" />

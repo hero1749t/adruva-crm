@@ -234,7 +234,9 @@ const DashboardPage = () => {
   );
 
   const totalLeads = myLeads.length;
-  const unassignedLeads = myLeads.filter((l) => !l.assigned_to && l.status !== "rejected").length;
+  const unassignedLeads = myLeads.filter((l) => !l.assigned_to && l.status !== "rejected" && !l.moved_to_meeting).length;
+  const leadsAccepted = myLeads.filter((l) => l.status === "accepted").length;
+  const leadsContacted = myLeads.filter((l) => l.status === "contacted").length;
   const leadsWon = myLeads.filter((l) => l.status === "lead_won").length;
   const leadsLost = myLeads.filter((l) => l.status === "lead_lost").length;
   const winRate = totalLeads > 0 ? Math.round((leadsWon / totalLeads) * 100) : 0;
@@ -261,6 +263,9 @@ const DashboardPage = () => {
   }, [rangeLeads, days]);
 
   const activePipelineLeads = myLeads.filter((l) => l.status !== "rejected");
+  const acceptedOrLaterCount = activePipelineLeads.filter(
+    (l) => l.status !== "new_lead"
+  ).length;
   const inProgressOrLaterCount = activePipelineLeads.filter(
     (l) => l.status === "in_progress" || l.status === "lead_won" || l.status === "lead_lost"
   ).length;
@@ -272,6 +277,13 @@ const DashboardPage = () => {
       value: activePipelineLeads.length,
       pct: totalLeads > 0 ? Math.round((activePipelineLeads.length / totalLeads) * 100) : 0,
       barClass: "bg-foreground/90 light:bg-primary",
+    },
+    {
+      name: "Accepted / Contacted",
+      status: "accepted",
+      value: acceptedOrLaterCount,
+      pct: totalLeads > 0 ? Math.round((acceptedOrLaterCount / totalLeads) * 100) : 0,
+      barClass: "bg-emerald-500/80 light:bg-primary",
     },
     {
       name: "In Progress",
@@ -291,6 +303,8 @@ const DashboardPage = () => {
 
   const allStageCounts = [
     { name: "New Lead", status: "new_lead", count: myLeads.filter((l) => l.status === "new_lead").length },
+    { name: "Accepted", status: "accepted", count: leadsAccepted },
+    { name: "Contacted", status: "contacted", count: leadsContacted },
     { name: "In Progress", status: "in_progress", count: myLeads.filter((l) => l.status === "in_progress").length },
     { name: "Lead Won", status: "lead_won", count: leadsWon },
     { name: "Lead Lost", status: "lead_lost", count: leadsLost },
@@ -428,7 +442,7 @@ const DashboardPage = () => {
             value={unassignedLeads}
             badge={unassignedLeads > 0 ? "Needs owner" : "All assigned"}
             badgeTone={unassignedLeads > 0 ? "amber" : "emerald"}
-            onClick={() => navigate("/leads")}
+            onClick={() => navigate("/leads?assigned=unassigned")}
           />
           <SparklineMetricCard
             label="Leads Won"
@@ -446,12 +460,12 @@ const DashboardPage = () => {
             label="Active Clients"
             value={activeClients}
             subtext={`From ${leadsWon} won`}
-            onClick={() => navigate("/clients")}
+            onClick={() => navigate("/clients?status=active")}
           />
           <SparklineMetricCard
             label="Due Today"
             value={tasksDueToday}
-            onClick={() => navigate("/tasks")}
+            onClick={() => navigate("/tasks?due=today")}
           />
           <SparklineMetricCard
             label="Overdue Tasks"
@@ -478,13 +492,13 @@ const DashboardPage = () => {
       ) : (
         <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
           <SparklineMetricCard icon={Target} label="My Leads" value={totalLeads} onClick={() => navigate("/leads")} />
-          <SparklineMetricCard icon={UserCheck} label="My Clients" value={activeClients} onClick={() => navigate("/clients")} />
+          <SparklineMetricCard icon={UserCheck} label="My Clients" value={activeClients} onClick={() => navigate("/clients?status=active")} />
           <SparklineMetricCard icon={ClipboardList} label="Total Tasks" value={totalTasks} onClick={() => navigate("/tasks")} />
-          <SparklineMetricCard icon={CheckCircle2} label="Completed" value={completedTasks} />
+          <SparklineMetricCard icon={CheckCircle2} label="Completed" value={completedTasks} onClick={() => navigate("/tasks?status=completed")} />
           <SparklineMetricCard icon={Clock} label="Pending" value={pendingTasks} onClick={() => navigate("/tasks?status=pending")} />
-          <SparklineMetricCard icon={ClipboardList} label="Due Today" value={tasksDueToday} onClick={() => navigate("/tasks")} />
+          <SparklineMetricCard icon={ClipboardList} label="Due Today" value={tasksDueToday} onClick={() => navigate("/tasks?due=today")} />
           <SparklineMetricCard icon={AlertTriangle} label="Overdue" value={overdueTasks} onClick={() => navigate("/tasks?status=overdue")} />
-          <SparklineMetricCard icon={Trophy} label="Won Leads" value={leadsWon} />
+          <SparklineMetricCard icon={Trophy} label="Won Leads" value={leadsWon} onClick={() => navigate("/leads?status=lead_won")} />
         </div>
       )}
 

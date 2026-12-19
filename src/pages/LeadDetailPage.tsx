@@ -16,9 +16,11 @@ import { PriorityTierChangeDialog, updateLeadPriorityWithReason } from "@/compon
 import { RejectLeadDialog, rejectLeadsWithCriteria } from "@/components/leads/RejectLeadDialog";
 import { MeetingQualificationDialog } from "@/components/leads/MeetingQualificationDialog";
 import { LeadLostDialog, markLeadsAsLost } from "@/components/leads/LeadLostDialog";
+import { LeadEvidenceDialog, type LeadEvidenceDialogMode } from "@/components/leads/LeadEvidenceDialog";
+import { LeadTimerBadge } from "@/components/leads/LeadTimerBadge";
 import {
   ArrowLeft, Phone, Mail, Building2, Globe, StickyNote,
-  Check, X, Pencil, Calendar, FileText, Loader2, Trash2, CalendarCheck, Link2, Sparkles, ExternalLink, UserX, GitBranch, UserCheck, ClipboardCheck,
+  Check, X, Pencil, Calendar, FileText, Loader2, Trash2, CalendarCheck, Link2, Sparkles, ExternalLink, UserX, GitBranch, UserCheck, ClipboardCheck, Clock, ImagePlus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,7 +38,9 @@ import {
   PRIMARY_OFFER_OPTIONS,
   PRIORITY_TIER_MAP,
   PRIORITY_TIER_OPTIONS,
+  canUserAcceptOrRejectNewLead,
   getLeadStatusConfig,
+  getLeadSubStatusConfig,
   type PriorityTier,
   type RejectionCriterionKey,
 } from "@/lib/lead-config";
@@ -44,6 +48,8 @@ import { cn } from "@/lib/utils";
 
 const FUNNEL_STAGES = [
   { key: "new_lead", label: "New Lead" },
+  { key: "accepted", label: "Accepted" },
+  { key: "contacted", label: "Contacted" },
   { key: "in_progress", label: "In Progress" },
   { key: "lead_won", label: "Lead Won" },
   { key: "meeting", label: "Meeting" },
@@ -55,10 +61,12 @@ function getCurrentFunnelStepIndex(lead: {
   moved_to_meeting?: boolean | null;
   converted_client_id?: string | null;
 }): number {
-  if (lead.converted_client_id) return 4;
-  if (lead.moved_to_meeting) return 3;
-  if (lead.status === "lead_won") return 2;
-  if (lead.status === "in_progress") return 1;
+  if (lead.converted_client_id) return 6;
+  if (lead.moved_to_meeting) return 5;
+  if (lead.status === "lead_won") return 4;
+  if (lead.status === "in_progress") return 3;
+  if (lead.status === "contacted") return 2;
+  if (lead.status === "accepted") return 1;
   return 0;
 }
 
@@ -102,6 +110,7 @@ const LeadDetailPage = () => {
   const [lostDialogOpen, setLostDialogOpen] = useState(false);
   const [lostDefaultCode, setLostDefaultCode] = useState("below-benchmark");
   const [lostCurrentScore, setLostCurrentScore] = useState<number | null | undefined>(undefined);
+  const [evidenceMode, setEvidenceMode] = useState<LeadEvidenceDialogMode | null>(null);
 
   // Inline edit state
   const [editingField, setEditingField] = useState<string | null>(null);
@@ -472,6 +481,62 @@ const LeadDetailPage = () => {
           <span className={`rounded-full px-3 py-1 font-mono text-[10px] font-medium uppercase tracking-wider whitespace-nowrap ${statusConf.color}`}>
             {statusConf.label}
           </span>
+          {lead.sub_status && lead.sub_status !== "none" && (
+            <span className={cn("rounded-full border px-2.5 py-1 font-mono text-[10px] font-medium", getLeadSubStatusConfig(lead.sub_status).color)}>
+              {getLeadSubStatusConfig(lead.sub_status).label}
+            </span>
+          )}
+          <LeadTimerBadge lead={lead} />
+
+          {lead.status === "new_lead" && canUserAcceptOrRejectNewLead(lead, profile?.id).allowed && (
+            <Button
+              size="sm"
+              className="gap-1.5 border border-emerald-500/40 bg-emerald-600 text-white hover:bg-emerald-500"
+              disabled={updateLead.isPending}
+              onClick={() => updateLead.mutate({ status: "accepted" })}
+            >
+              <Check className="h-4 w-4" /> Accept Lead
+            </Button>
+          )}
+          {lead.status === "accepted" && canManageLead && (
+            <Button
+              size="sm"
+              className="gap-1.5 bg-sky-600 text-white hover:bg-sky-500"
+              onClick={() => setEvidenceMode("outreach")}
+            >
+              <ImagePlus className="h-4 w-4" /> Upload Outreach Proof → Contacted
+            </Button>
+          )}
+          {lead.status === "contacted" && canManageLead && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5 border-amber-500/40 bg-amber-500/10 text-amber-500 hover:bg-amber-500/20"
+                onClick={() => setEvidenceMode("schedule_followup")}
+              >
+                <Clock className="h-4 w-4" /> Schedule Follow-up
+              </Button>
+              <Button
+                size="sm"
+                className="gap-1.5 bg-emerald-600 text-white hover:bg-emerald-500"
+                onClick={() => setEvidenceMode("response")}
+              >
+                <ImagePlus className="h-4 w-4" /> Responded → In Progress
+              </Button>
+            </>
+          )}
+          {lead.status === "in_progress" && canManageLead && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              onClick={() => setEvidenceMode("schedule_followup")}
+            >
+              <Clock className="h-4 w-4 text-primary" /> Follow-up Timer
+            </Button>
+          )}
+
           {lead.status === "lead_won" && (
             lead.moved_to_meeting ? (
               <Button variant="outline" size="sm" className="gap-1.5" onClick={() => navigate("/meetings")}>
@@ -492,7 +557,13 @@ const LeadDetailPage = () => {
             <Button
               variant="outline"
               size="sm"
-              className="gap-1.5 border-orange-500/40 bg-orange-500/10 text-orange-400 hover:bg-orange-500/20 hover:text-orange-300"
+              className="gap-1.5 border-red-500/40 bg-red-500/10 text-red-500 hover:bg-red-500/20 hover:text-red-400"
+              disabled={lead.status === "new_lead" && !canUserAcceptOrRejectNewLead(lead, profile?.id).allowed}
+              title={
+                lead.status === "new_lead" && !canUserAcceptOrRejectNewLead(lead, profile?.id).allowed
+                  ? canUserAcceptOrRejectNewLead(lead, profile?.id).reason
+                  : undefined
+              }
               onClick={() => setRejectDialogOpen(true)}
             >
               <UserX className="h-4 w-4" /> Move to Rejected
@@ -523,9 +594,39 @@ const LeadDetailPage = () => {
                 <Select
                   value={lead.status}
                   onValueChange={(v) => {
-                    if (lead.status === "rejected") return;
+                    if (lead.status === "rejected" || v === lead.status) return;
                     if (v === "rejected") {
+                      if (lead.status === "new_lead") {
+                        const check = canUserAcceptOrRejectNewLead(lead, profile?.id);
+                        if (!check.allowed) {
+                          toast({ title: "Cannot reject", description: check.reason, variant: "destructive" });
+                          return;
+                        }
+                      }
                       setRejectDialogOpen(true);
+                      return;
+                    }
+                    if (v === "accepted") {
+                      const check = canUserAcceptOrRejectNewLead(lead, profile?.id);
+                      if (!check.allowed) {
+                        toast({ title: "Cannot accept", description: check.reason, variant: "destructive" });
+                        return;
+                      }
+                    }
+                    if (v === "contacted") {
+                      if (lead.status !== "accepted") {
+                        toast({ title: "Accept lead first", description: "Only Accepted leads can be marked Contacted.", variant: "destructive" });
+                        return;
+                      }
+                      setEvidenceMode("outreach");
+                      return;
+                    }
+                    if (v === "in_progress") {
+                      if (lead.status !== "contacted") {
+                        toast({ title: "Complete Contacted first", description: "Upload Outreach and Response screenshots before moving to In Progress.", variant: "destructive" });
+                        return;
+                      }
+                      setEvidenceMode("response");
                       return;
                     }
                     if (v === "lead_won") {
@@ -961,6 +1062,14 @@ const LeadDetailPage = () => {
         onConfirm={async (lostCode, notes) => {
           await lostMutation.mutateAsync({ lostCode, notes });
         }}
+      />
+      <LeadEvidenceDialog
+        open={evidenceMode !== null}
+        onOpenChange={(open) => {
+          if (!open) setEvidenceMode(null);
+        }}
+        mode={evidenceMode || "outreach"}
+        lead={lead}
       />
     </div>
   );

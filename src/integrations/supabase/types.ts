@@ -889,13 +889,18 @@ export type Database = {
       }
       leads: {
         Row: {
+          accepted_at: string | null
+          accepted_by: string | null
+          assigned_at: string | null
           assigned_to: string | null
           budget: Database["public"]["Enums"]["lead_budget"] | null
           business_type: string | null
           company_name: string | null
+          contacted_at: string | null
           converted_client_id: string | null
           created_at: string | null
           email: string
+          followup_notes: string | null
           id: string
           is_deleted: boolean | null
           meeting_at: string | null
@@ -903,6 +908,7 @@ export type Database = {
           moved_to_meeting: boolean
           moved_to_meeting_at: string | null
           name: string
+          next_followup_at: string | null
           notes: string | null
           observations: string | null
           phone: string
@@ -913,6 +919,7 @@ export type Database = {
           rejected_by: string | null
           rejection_notes: string | null
           rejection_reasons: string[] | null
+          responded_at: string | null
           sales_reviewed: boolean
           sales_reviewed_at: string | null
           scorecard_budget: number | null
@@ -932,18 +939,25 @@ export type Database = {
           sql_gate_fit: boolean | null
           sql_gate_pain: boolean | null
           sql_gate_timeline: boolean | null
+          stage_sla_deadline_at: string | null
           status: Database["public"]["Enums"]["lead_status"]
+          sub_status: string
           updated_at: string | null
           website_url: string | null
         }
         Insert: {
+          accepted_at?: string | null
+          accepted_by?: string | null
+          assigned_at?: string | null
           assigned_to?: string | null
           budget?: Database["public"]["Enums"]["lead_budget"] | null
           business_type?: string | null
           company_name?: string | null
+          contacted_at?: string | null
           converted_client_id?: string | null
           created_at?: string | null
           email: string
+          followup_notes?: string | null
           id?: string
           is_deleted?: boolean | null
           meeting_at?: string | null
@@ -951,6 +965,7 @@ export type Database = {
           moved_to_meeting?: boolean
           moved_to_meeting_at?: string | null
           name: string
+          next_followup_at?: string | null
           notes?: string | null
           observations?: string | null
           phone: string
@@ -961,6 +976,7 @@ export type Database = {
           rejected_by?: string | null
           rejection_notes?: string | null
           rejection_reasons?: string[] | null
+          responded_at?: string | null
           sales_reviewed?: boolean
           sales_reviewed_at?: string | null
           scorecard_budget?: number | null
@@ -980,18 +996,25 @@ export type Database = {
           sql_gate_fit?: boolean | null
           sql_gate_pain?: boolean | null
           sql_gate_timeline?: boolean | null
+          stage_sla_deadline_at?: string | null
           status?: Database["public"]["Enums"]["lead_status"]
+          sub_status?: string
           updated_at?: string | null
           website_url?: string | null
         }
         Update: {
+          accepted_at?: string | null
+          accepted_by?: string | null
+          assigned_at?: string | null
           assigned_to?: string | null
           budget?: Database["public"]["Enums"]["lead_budget"] | null
           business_type?: string | null
           company_name?: string | null
+          contacted_at?: string | null
           converted_client_id?: string | null
           created_at?: string | null
           email?: string
+          followup_notes?: string | null
           id?: string
           is_deleted?: boolean | null
           meeting_at?: string | null
@@ -999,6 +1022,7 @@ export type Database = {
           moved_to_meeting?: boolean
           moved_to_meeting_at?: string | null
           name?: string
+          next_followup_at?: string | null
           notes?: string | null
           observations?: string | null
           phone?: string
@@ -1009,6 +1033,7 @@ export type Database = {
           rejected_by?: string | null
           rejection_notes?: string | null
           rejection_reasons?: string[] | null
+          responded_at?: string | null
           sales_reviewed?: boolean
           sales_reviewed_at?: string | null
           scorecard_budget?: number | null
@@ -1028,7 +1053,9 @@ export type Database = {
           sql_gate_fit?: boolean | null
           sql_gate_pain?: boolean | null
           sql_gate_timeline?: boolean | null
+          stage_sla_deadline_at?: string | null
           status?: Database["public"]["Enums"]["lead_status"]
+          sub_status?: string
           updated_at?: string | null
           website_url?: string | null
         }
@@ -1556,6 +1583,8 @@ export type Database = {
         | "manual_entry"
       lead_status:
         | "new_lead"
+        | "accepted"
+        | "contacted"
         | "in_progress"
         | "lead_won"
         | "rejected"
@@ -1719,6 +1748,8 @@ export const Constants = {
       ],
       lead_status: [
         "new_lead",
+        "accepted",
+        "contacted",
         "in_progress",
         "lead_won",
         "rejected",

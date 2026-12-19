@@ -20,7 +20,8 @@ import { executeAutomationRules } from "@/lib/automation-engine";
 import { RejectLeadDialog, rejectLeadsWithCriteria } from "./RejectLeadDialog";
 import { MeetingQualificationDialog } from "./MeetingQualificationDialog";
 import { LeadLostDialog, markLeadsAsLost } from "./LeadLostDialog";
-import type { RejectionCriterionKey } from "@/lib/lead-config";
+import { LeadEvidenceDialog, type LeadEvidenceDialogMode } from "./LeadEvidenceDialog";
+import { canUserAcceptOrRejectNewLead, type RejectionCriterionKey } from "@/lib/lead-config";
 import KanbanColumn from "./KanbanColumn";
 import KanbanCard from "./KanbanCard";
 
@@ -31,6 +32,20 @@ const COLUMNS = [
     color: "border-muted-foreground/30",
     bgTint: "bg-surface/50",
     countColor: "bg-muted text-muted-foreground",
+  },
+  {
+    id: "accepted",
+    label: "Accepted",
+    color: "border-emerald-500",
+    bgTint: "bg-emerald-500/[0.04]",
+    countColor: "bg-emerald-500/20 text-emerald-500",
+  },
+  {
+    id: "contacted",
+    label: "Contacted",
+    color: "border-sky-500",
+    bgTint: "bg-sky-500/[0.04]",
+    countColor: "bg-sky-500/20 text-sky-500",
   },
   {
     id: "in_progress",
@@ -88,6 +103,7 @@ export default function LeadsKanbanView({ leads, isLoading }: Props) {
   const [pendingWon, setPendingWon] = useState<Lead | null>(null);
   const [pendingLost, setPendingLost] = useState<Lead | null>(null);
   const [markingLost, setMarkingLost] = useState(false);
+  const [evidenceModal, setEvidenceModal] = useState<{ mode: LeadEvidenceDialogMode; lead: Lead } | null>(null);
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { profile } = useAuth();
@@ -123,6 +139,29 @@ export default function LeadsKanbanView({ leads, isLoading }: Props) {
 
     if (!COLUMNS.some((c) => c.id === newStatus)) return;
 
+    if (newStatus === "accepted") {
+      const check = canUserAcceptOrRejectNewLead(lead, profile?.id);
+      if (!check.allowed) {
+        toast({ title: "Cannot accept lead", description: check.reason, variant: "destructive" });
+        return;
+      }
+    }
+    if (newStatus === "contacted") {
+      if (lead.status !== "accepted") {
+        toast({ title: "Accept lead first", description: "Only Accepted leads can be marked Contacted.", variant: "destructive" });
+        return;
+      }
+      setEvidenceModal({ mode: "outreach", lead });
+      return;
+    }
+    if (newStatus === "in_progress") {
+      if (lead.status !== "contacted") {
+        toast({ title: "Contact lead first", description: "Leads must be Accepted, Contacted with outreach screenshots, and have Response evidence before In Progress.", variant: "destructive" });
+        return;
+      }
+      setEvidenceModal({ mode: "response", lead });
+      return;
+    }
     if (newStatus === "lead_won") {
       setPendingWon(lead);
       return;
@@ -165,7 +204,7 @@ export default function LeadsKanbanView({ leads, isLoading }: Props) {
 
   if (isLoading) {
     return (
-      <div className="grid grid-cols-4 gap-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         {COLUMNS.map((col) => (
           <div key={col.id} className={`space-y-3 rounded-xl border-t-2 ${col.color} ${col.bgTint} p-3`}>
             <div className="flex items-center justify-between">
@@ -187,7 +226,7 @@ export default function LeadsKanbanView({ leads, isLoading }: Props) {
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         {COLUMNS.map((col) => (
           <KanbanColumn
             key={col.id}
@@ -289,6 +328,14 @@ export default function LeadsKanbanView({ leads, isLoading }: Props) {
             setMarkingLost(false);
           }
         }}
+      />
+      <LeadEvidenceDialog
+        open={!!evidenceModal}
+        onOpenChange={(open) => {
+          if (!open) setEvidenceModal(null);
+        }}
+        mode={evidenceModal?.mode || "outreach"}
+        lead={evidenceModal?.lead || null}
       />
     </DndContext>
   );

@@ -37,6 +37,8 @@ import { PriorityTierChangeDialog, updateLeadPriorityWithReason } from "@/compon
 import { RejectLeadDialog, rejectLeadsWithCriteria } from "@/components/leads/RejectLeadDialog";
 import { MeetingQualificationDialog } from "@/components/leads/MeetingQualificationDialog";
 import { LeadLostDialog, markLeadsAsLost } from "@/components/leads/LeadLostDialog";
+import { LeadEvidenceDialog, type LeadEvidenceDialogMode } from "@/components/leads/LeadEvidenceDialog";
+import { LeadTimerBadge } from "@/components/leads/LeadTimerBadge";
 import { exportLeadsCsv } from "@/lib/csv-utils";
 import { cn } from "@/lib/utils";
 import { useDebounce } from "@/hooks/use-debounce";
@@ -54,10 +56,13 @@ import { CustomFieldTableCell } from "@/components/CustomFieldTableCell";
 import {
   LEAD_STATUS_CONFIG,
   LEAD_STATUS_TABS,
+  LEAD_SUB_STATUS_CONFIG,
   PRIORITY_TIER_MAP,
   PRIORITY_TIER_OPTIONS,
+  canUserAcceptOrRejectNewLead,
   getLeadDateRangeBounds,
   getLeadStatusConfig,
+  getLeadSubStatusConfig,
   type PriorityTier,
   type RejectionCriterionKey,
 } from "@/lib/lead-config";
@@ -84,9 +89,12 @@ const LeadsPage = () => {
   const [viewMode, setViewMode] = useState<"table" | "kanban">("table");
   const debouncedSearch = useDebounce(search, 400);
   const [statusFilter, setStatusFilter] = useState<string>(validInitialStatus);
-  const [priorityFilter, setPriorityFilter] = useState<string>("all");
-  const [assignedFilter, setAssignedFilter] = useState<string>("all");
-  const [dateFilter, setDateFilter] = useState<string>("all");
+  const [subStatusFilter, setSubStatusFilter] = useState<string>(searchParams.get("sub_status") || "all");
+  const [priorityFilter, setPriorityFilter] = useState<string>(searchParams.get("priority") || "all");
+  const [assignedFilter, setAssignedFilter] = useState<string>(searchParams.get("assigned") || "all");
+  const [dateFilter, setDateFilter] = useState<string>(searchParams.get("date") || "all");
+  const [timerFilter, setTimerFilter] = useState<string>(searchParams.get("timer") || "all");
+  const [evidenceModal, setEvidenceModal] = useState<{ mode: LeadEvidenceDialogMode; lead: any } | null>(null);
   const [page, setPage] = useState(1);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
@@ -127,14 +135,23 @@ const LeadsPage = () => {
       navigate("/rejected-leads", { replace: true });
       return;
     }
-    if (paramStatus && paramStatus in LEAD_STATUS_CONFIG) {
-      setStatusFilter(paramStatus);
-      setPage(1);
-    }
+    const paramAssigned = searchParams.get("assigned");
+    const paramPriority = searchParams.get("priority");
+    const paramDate = searchParams.get("date");
+    const paramSubStatus = searchParams.get("sub_status");
+    const paramTimer = searchParams.get("timer");
+
+    setStatusFilter(paramStatus && paramStatus in LEAD_STATUS_CONFIG ? paramStatus : "all");
+    setAssignedFilter(paramAssigned || "all");
+    setPriorityFilter(paramPriority || "all");
+    setDateFilter(paramDate || "all");
+    setSubStatusFilter(paramSubStatus || "all");
+    setTimerFilter(paramTimer || "all");
+    setPage(1);
   }, [searchParams, navigate]);
 
   const { data, isLoading } = useQuery({
-    queryKey: ["leads", statusFilter, priorityFilter, debouncedSearch, assignedFilter, dateFilter, page],
+    queryKey: ["leads", statusFilter, subStatusFilter, priorityFilter, debouncedSearch, assignedFilter, dateFilter, timerFilter, page],
     queryFn: async () => {
       const from = (page - 1) * perPage;
       const to = from + perPage - 1;
@@ -155,6 +172,7 @@ const LeadsPage = () => {
       }
 
       if (statusFilter !== "all") query = query.eq("status", statusFilter as any);
+      if (subStatusFilter !== "all") query = query.eq("sub_status", subStatusFilter);
       if (priorityFilter !== "all") {
         if (priorityFilter === "unset") query = query.is("priority_tier", null);
         else query = query.eq("priority_tier", priorityFilter);
@@ -165,6 +183,21 @@ const LeadsPage = () => {
         } else {
           query = query.eq("assigned_to", assignedFilter);
         }
+      }
+      if (timerFilter === "overdue") {
+        query = query
+          .in("status", ["new_lead", "accepted", "contacted", "in_progress"] as any)
+          .lt("stage_sla_deadline_at", new Date().toISOString());
+      } else if (timerFilter === "due_today") {
+        const now = new Date();
+        const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+        const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toISOString();
+        query = query
+          .in("status", ["new_lead", "accepted", "contacted", "in_progress"] as any)
+          .gte("stage_sla_deadline_at", start)
+          .lt("stage_sla_deadline_at", end);
+      } else if (timerFilter === "pending_acceptance") {
+        query = query.eq("status", "new_lead" as any).not("assigned_to", "is", null);
       }
       if (debouncedSearch) {
         query = query.or(`name.ilike.%${debouncedSearch}%,email.ilike.%${debouncedSearch}%,phone.ilike.%${debouncedSearch}%,company_name.ilike.%${debouncedSearch}%`);
@@ -493,6 +526,33 @@ const LeadsPage = () => {
         }
         throw new Error("Lead Won requires completing the 5-Gate & 12/21 Scorecard per lead. Please qualify leads individually.");
       }
+      if (bulkStatus === "accepted") {
+        const selectedLeads = leads.filter((l) => ids.includes(l.id));
+        const invalid = selectedLeads.find((l) => !canUserAcceptOrRejectNewLead(l, profile?.id).allowed);
+        if (invalid) {
+          const check = canUserAcceptOrRejectNewLead(invalid, profile?.id);
+          throw new Error(check.reason || "Selected lead cannot be accepted by you.");
+        }
+      }
+      if (bulkStatus === "contacted" || bulkStatus === "in_progress") {
+        const selectedLeads = leads.filter((l) => ids.includes(l.id));
+        if (selectedLeads.length === 1) {
+          const target = selectedLeads[0];
+          if (bulkStatus === "contacted" && target.status !== "accepted") {
+            throw new Error("Accept the lead before marking Contacted.");
+          }
+          if (bulkStatus === "in_progress" && target.status !== "contacted") {
+            throw new Error("Mark the lead Contacted with outreach screenshots before moving to In Progress.");
+          }
+          setEvidenceModal({
+            mode: bulkStatus === "contacted" ? "outreach" : "response",
+            lead: target,
+          });
+          setStatusDialogOpen(false);
+          return "OPEN_DIALOG";
+        }
+        throw new Error(`Moving to ${getLeadStatusConfig(bulkStatus).label} requires screenshot evidence per lead.`);
+      }
       const { error } = await supabase.from("leads").update({ status: bulkStatus as any }).in("id", ids);
       if (error) throw error;
       const targetLeads = leads.filter((l) => ids.includes(l.id));
@@ -786,6 +846,28 @@ const LeadsPage = () => {
             <SelectItem value="this_month">This Month</SelectItem>
           </SelectContent>
         </Select>
+        <Select value={subStatusFilter} onValueChange={(v) => { setSubStatusFilter(v); setPage(1); }}>
+          <SelectTrigger className="h-9 w-44 border-border bg-muted/30 text-sm">
+            <SelectValue placeholder="All Sub-Status" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Sub-Status</SelectItem>
+            {Object.entries(LEAD_SUB_STATUS_CONFIG).map(([key, cfg]) => (
+              <SelectItem key={key} value={key}>{cfg.label}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={timerFilter} onValueChange={(v) => { setTimerFilter(v); setPage(1); }}>
+          <SelectTrigger className="h-9 w-44 border-border bg-muted/30 text-sm">
+            <SelectValue placeholder="All Timers" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All Timers</SelectItem>
+            <SelectItem value="overdue">Overdue Timers</SelectItem>
+            <SelectItem value="due_today">SLA Due Today</SelectItem>
+            <SelectItem value="pending_acceptance">Pending Acceptance</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       <div className="flex flex-wrap gap-2">
@@ -831,7 +913,8 @@ const LeadsPage = () => {
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Company</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Phone</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Priority</th>
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Status</th>
+              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Status &amp; Sub-Status</th>
+              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Timer</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">PDFs</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Assigned To</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Created</th>
@@ -844,14 +927,14 @@ const LeadsPage = () => {
             {isLoading ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <tr key={i} className="border-b border-border/50">
-                  {Array.from({ length: (canSelectLeads ? 10 : 9) + customFieldDefs.length }).map((_, j) => (
+                  {Array.from({ length: (canSelectLeads ? 11 : 10) + customFieldDefs.length }).map((_, j) => (
                     <td key={j} className="px-4 py-3"><div className="h-4 w-24 animate-pulse rounded bg-muted" /></td>
                   ))}
                 </tr>
               ))
             ) : leads.length === 0 ? (
               <tr>
-                <td colSpan={(canSelectLeads ? 10 : 9) + customFieldDefs.length} className="px-4 py-12 text-center text-muted-foreground">No leads found</td>
+                <td colSpan={(canSelectLeads ? 11 : 10) + customFieldDefs.length} className="px-4 py-12 text-center text-muted-foreground">No leads found</td>
               </tr>
             ) : (
               leads.map((lead) => {
@@ -939,75 +1022,167 @@ const LeadsPage = () => {
                       )}
                     </td>
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                      {canManageLead ? (
-                        <Select
-                          value={lead.status}
-                          onValueChange={async (v) => {
-                            if (v === "rejected") {
-                              setPendingRejectLeads([{ id: lead.id, name: lead.name, status: lead.status, assigned_to: lead.assigned_to }]);
-                              return;
-                            }
-                            if (v === "lead_won") {
-                              setPendingWonLead(lead);
-                              return;
-                            }
-                            if (v === "lead_lost") {
-                              setPendingLostLeads([{
-                                id: lead.id,
-                                name: lead.name,
-                                status: lead.status,
-                                assigned_to: lead.assigned_to,
-                                scorecard_total: lead.scorecard_total,
-                              }]);
-                              return;
-                            }
-                            const oldStatus = lead.status;
-                            const { error } = await supabase.from("leads").update({ status: v as any }).eq("id", lead.id);
-                            if (error) {
-                              toast({ title: "Status update failed", description: error.message, variant: "destructive" });
-                              return;
-                            }
-                            invalidateLeadRelatedQueries(queryClient);
-                            queryClient.invalidateQueries({ queryKey: ["lead-activities", lead.id] });
-                            logActivity({ entity: "lead", entityId: lead.id, action: "status_changed", metadata: { name: lead.name, from: oldStatus, to: v } });
-                            executeAutomationRules({
-                              triggerEvent: "lead_status_changed",
-                              entityId: lead.id,
-                              entityData: {
-                                _entity_type: "lead",
-                                id: lead.id,
-                                name: lead.name,
-                                email: lead.email || "",
-                                status: v,
-                                assigned_to: lead.assigned_to || null,
-                              },
-                              oldData: { status: oldStatus },
-                            });
-                            void supabase.from("lead_activities").insert({
-                              lead_id: lead.id,
-                              type: "note",
-                              content: `Status changed from ${getLeadStatusConfig(oldStatus).label} to ${getLeadStatusConfig(v).label}`,
-                              created_by: profile?.id || null,
-                            });
-                            sendStatusEmail({ entity: "lead", entityName: lead.name, oldStatus, newStatus: v, assignedTo: lead.assigned_to });
-                          }}
-                        >
-                          <SelectTrigger className={`h-7 w-[140px] border-none px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider ${statusConf.color}`}>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {Object.entries(LEAD_STATUS_CONFIG)
-                              .filter(([key]) => key !== "rejected")
-                              .map(([key, config]) => (
-                                <SelectItem key={key} value={key}>{config.label}</SelectItem>
-                              ))}
-                          </SelectContent>
-                        </Select>
-                      ) : (
-                        <span className={`inline-block rounded-full px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-wider ${statusConf.color}`}>
-                          {statusConf.label}
-                        </span>
-                      )}
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {canManageLead ? (
+                            <Select
+                              value={lead.status}
+                              onValueChange={async (v) => {
+                                if (v === lead.status) return;
+                                if (v === "rejected") {
+                                  if (lead.status === "new_lead") {
+                                    const check = canUserAcceptOrRejectNewLead(lead, profile?.id);
+                                    if (!check.allowed) {
+                                      toast({ title: "Cannot reject", description: check.reason, variant: "destructive" });
+                                      return;
+                                    }
+                                  }
+                                  setPendingRejectLeads([{ id: lead.id, name: lead.name, status: lead.status, assigned_to: lead.assigned_to }]);
+                                  return;
+                                }
+                                if (v === "accepted") {
+                                  const check = canUserAcceptOrRejectNewLead(lead, profile?.id);
+                                  if (!check.allowed) {
+                                    toast({ title: "Cannot accept", description: check.reason, variant: "destructive" });
+                                    return;
+                                  }
+                                }
+                                if (v === "contacted") {
+                                  if (lead.status !== "accepted") {
+                                    toast({ title: "Accept lead first", description: "Only Accepted leads can move to Contacted.", variant: "destructive" });
+                                    return;
+                                  }
+                                  setEvidenceModal({ mode: "outreach", lead });
+                                  return;
+                                }
+                                if (v === "in_progress") {
+                                  if (lead.status !== "contacted") {
+                                    toast({ title: "Complete Contacted first", description: "Upload Outreach and Response screenshots before moving to In Progress.", variant: "destructive" });
+                                    return;
+                                  }
+                                  setEvidenceModal({ mode: "response", lead });
+                                  return;
+                                }
+                                if (v === "lead_won") {
+                                  setPendingWonLead(lead);
+                                  return;
+                                }
+                                if (v === "lead_lost") {
+                                  setPendingLostLeads([{
+                                    id: lead.id,
+                                    name: lead.name,
+                                    status: lead.status,
+                                    assigned_to: lead.assigned_to,
+                                    scorecard_total: lead.scorecard_total,
+                                  }]);
+                                  return;
+                                }
+                                const oldStatus = lead.status;
+                                const { error } = await supabase.from("leads").update({ status: v as any }).eq("id", lead.id);
+                                if (error) {
+                                  toast({ title: "Status update failed", description: error.message, variant: "destructive" });
+                                  return;
+                                }
+                                invalidateLeadRelatedQueries(queryClient);
+                                queryClient.invalidateQueries({ queryKey: ["lead-activities", lead.id] });
+                                logActivity({ entity: "lead", entityId: lead.id, action: "status_changed", metadata: { name: lead.name, from: oldStatus, to: v } });
+                                executeAutomationRules({
+                                  triggerEvent: "lead_status_changed",
+                                  entityId: lead.id,
+                                  entityData: {
+                                    _entity_type: "lead",
+                                    id: lead.id,
+                                    name: lead.name,
+                                    email: lead.email || "",
+                                    status: v,
+                                    assigned_to: lead.assigned_to || null,
+                                  },
+                                  oldData: { status: oldStatus },
+                                });
+                                void supabase.from("lead_activities").insert({
+                                  lead_id: lead.id,
+                                  type: "note",
+                                  content: `Status changed from ${getLeadStatusConfig(oldStatus).label} to ${getLeadStatusConfig(v).label}`,
+                                  created_by: profile?.id || null,
+                                });
+                                sendStatusEmail({ entity: "lead", entityName: lead.name, oldStatus, newStatus: v, assignedTo: lead.assigned_to });
+                              }}
+                            >
+                              <SelectTrigger className={`h-7 w-[140px] border-none px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider ${statusConf.color}`}>
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {Object.entries(LEAD_STATUS_CONFIG)
+                                  .filter(([key]) => key !== "rejected")
+                                  .map(([key, config]) => (
+                                    <SelectItem key={key} value={key}>{config.label}</SelectItem>
+                                  ))}
+                              </SelectContent>
+                            </Select>
+                          ) : (
+                            <span className={`inline-block rounded-full px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-wider ${statusConf.color}`}>
+                              {statusConf.label}
+                            </span>
+                          )}
+
+                          {lead.sub_status && lead.sub_status !== "none" && (
+                            <span className={cn("inline-block rounded-full px-2 py-0.5 font-mono text-[9px] font-medium", getLeadSubStatusConfig(lead.sub_status).color)}>
+                              {getLeadSubStatusConfig(lead.sub_status).label}
+                            </span>
+                          )}
+                        </div>
+
+                        {lead.status === "new_lead" && canUserAcceptOrRejectNewLead(lead, profile?.id).allowed && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => updateLead.mutate({ leadId: lead.id, updates: { status: "accepted" as any } })}
+                              className="rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-500 hover:bg-emerald-500/25"
+                            >
+                              Accept
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPendingRejectLeads([{ id: lead.id, name: lead.name, status: lead.status, assigned_to: lead.assigned_to }])
+                              }
+                              className="rounded-md border border-red-500/40 bg-red-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-red-500 hover:bg-red-500/25"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        )}
+                        {lead.status === "accepted" && canManageLead && (
+                          <button
+                            type="button"
+                            onClick={() => setEvidenceModal({ mode: "outreach", lead })}
+                            className="rounded-md border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-500 hover:bg-sky-500/25"
+                          >
+                            + Upload Proof → Contacted
+                          </button>
+                        )}
+                        {lead.status === "contacted" && canManageLead && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setEvidenceModal({ mode: "schedule_followup", lead })}
+                              className="rounded-md border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-500 hover:bg-amber-500/25"
+                            >
+                              Schedule
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEvidenceModal({ mode: "response", lead })}
+                              className="rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-emerald-500 hover:bg-emerald-500/25"
+                            >
+                              Responded → In Progress
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <LeadTimerBadge lead={lead} compact />
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
                       {pdfCount > 0 ? (
@@ -1247,6 +1422,14 @@ const LeadsPage = () => {
         onConfirm={async (lostCode, notes) => {
           await lostMutation.mutateAsync({ lostCode, notes });
         }}
+      />
+      <LeadEvidenceDialog
+        open={!!evidenceModal}
+        onOpenChange={(open) => {
+          if (!open) setEvidenceModal(null);
+        }}
+        mode={evidenceModal?.mode || "outreach"}
+        lead={evidenceModal?.lead || null}
       />
     </div>
   );

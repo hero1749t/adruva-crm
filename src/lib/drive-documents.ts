@@ -11,6 +11,8 @@ export type DocumentCategory =
   | "invoice"
   | "audit"
   | "meeting_notes"
+  | "outreach_evidence"
+  | "response_evidence"
   | "asset"
   | "general";
 
@@ -60,6 +62,8 @@ export const DOCUMENT_CATEGORY_OPTIONS: Array<{ value: DocumentCategory; label: 
   { value: "invoice", label: "Invoice / Receipt", folder: "Invoices" },
   { value: "audit", label: "Audit / Report", folder: "Audits & Reports" },
   { value: "meeting_notes", label: "Meeting Notes", folder: "Meeting Notes" },
+  { value: "outreach_evidence", label: "Outreach Evidence", folder: "Outreach Evidence" },
+  { value: "response_evidence", label: "Response Evidence", folder: "Response Evidence" },
   { value: "asset", label: "Brief / Asset", folder: "Assets & Briefs" },
   { value: "general", label: "General", folder: "General" },
 ];

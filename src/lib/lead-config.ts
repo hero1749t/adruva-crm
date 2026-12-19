@@ -1,24 +1,110 @@
-export type LeadStatusKey = "new_lead" | "in_progress" | "lead_won" | "rejected" | "lead_lost";
+export type LeadStatusKey =
+  | "new_lead"
+  | "accepted"
+  | "contacted"
+  | "in_progress"
+  | "lead_won"
+  | "rejected"
+  | "lead_lost";
+
+export type LeadSubStatusKey =
+  | "none"
+  | "pending_acceptance"
+  | "awaiting_outreach"
+  | "not_responded"
+  | "responded"
+  | "active_followup"
+  | "qualified";
 
 export type PriorityTier = "A1" | "A2" | "A3" | "B1" | "B2" | "B3" | "C1" | "C2" | "C3";
 
 export type RejectionCriterionKey = "pain" | "fit" | "authority" | "budget" | "timeline";
 
+export const MAX_EVIDENCE_IMAGES = 5;
+export const MAX_EVIDENCE_FILE_BYTES = 8 * 1024 * 1024; // 8 MB
+
 export const LEAD_STATUS_CONFIG: Record<LeadStatusKey, { label: string; color: string }> = {
   new_lead: { label: "New Lead", color: "bg-muted text-muted-foreground" },
+  accepted: { label: "Accepted", color: "bg-emerald-500/20 text-emerald-500 border border-emerald-500/30" },
+  contacted: { label: "Contacted", color: "bg-sky-500/20 text-sky-500 border border-sky-500/30" },
   in_progress: { label: "In Progress", color: "bg-warning/20 text-warning" },
   lead_won: { label: "Lead Won", color: "bg-success/20 text-success" },
-  rejected: { label: "Rejected Leads", color: "bg-orange-500/20 text-orange-400" },
+  rejected: { label: "Rejected Leads", color: "bg-red-500/20 text-red-500 border border-red-500/30" },
   lead_lost: { label: "Lead Lost", color: "bg-destructive/20 text-destructive" },
+};
+
+export const LEAD_SUB_STATUS_CONFIG: Record<LeadSubStatusKey, { label: string; color: string }> = {
+  none: { label: "Unassigned", color: "bg-muted/60 text-muted-foreground" },
+  pending_acceptance: { label: "Pending Accept", color: "bg-amber-500/15 text-amber-500 border border-amber-500/30" },
+  awaiting_outreach: { label: "Awaiting Outreach", color: "bg-emerald-500/15 text-emerald-500 border border-emerald-500/30" },
+  not_responded: { label: "Not Responded", color: "bg-amber-500/15 text-amber-500 border border-amber-500/30" },
+  responded: { label: "Responded", color: "bg-emerald-500/15 text-emerald-500 border border-emerald-500/30" },
+  active_followup: { label: "Follow-up Active", color: "bg-sky-500/15 text-sky-500 border border-sky-500/30" },
+  qualified: { label: "Qualified", color: "bg-emerald-500/15 text-emerald-500 border border-emerald-500/30" },
 };
 
 export const LEAD_STATUS_TABS: { key: "all" | LeadStatusKey; label: string }[] = [
   { key: "all", label: "All Leads" },
   { key: "new_lead", label: "New Lead" },
+  { key: "accepted", label: "Accepted" },
+  { key: "contacted", label: "Contacted" },
   { key: "in_progress", label: "In Progress" },
   { key: "lead_won", label: "Lead Won" },
   { key: "lead_lost", label: "Lead Lost" },
 ];
+
+export function canUserAcceptOrRejectNewLead(
+  lead: { status?: string | null; assigned_to?: string | null },
+  currentUserId?: string | null
+): { allowed: boolean; reason?: string } {
+  if (lead.status !== "new_lead") {
+    return { allowed: false, reason: "Lead is already past the New Lead decision stage." };
+  }
+  if (!lead.assigned_to) {
+    return { allowed: false, reason: "Unassigned leads cannot be accepted or rejected. Assign a rep first." };
+  }
+  if (!currentUserId || lead.assigned_to !== currentUserId) {
+    return { allowed: false, reason: "Only the assigned rep can accept or reject this lead." };
+  }
+  return { allowed: true };
+}
+
+export function validateEvidenceFiles(
+  files: File[],
+  existingCount = 0
+): { valid: File[]; errors: string[] } {
+  const errors: string[] = [];
+  const valid: File[] = [];
+
+  if (existingCount + files.length > MAX_EVIDENCE_IMAGES) {
+    errors.push(
+      `Maximum ${MAX_EVIDENCE_IMAGES} screenshots allowed (${existingCount} already attached).`
+    );
+  }
+
+  for (const file of files) {
+    if (existingCount + valid.length >= MAX_EVIDENCE_IMAGES) break;
+    if (!file.type.startsWith("image/")) {
+      errors.push(`${file.name}: only screenshot image files (PNG, JPG, WEBP) are allowed.`);
+      continue;
+    }
+    if (file.size <= 0 || file.size > MAX_EVIDENCE_FILE_BYTES) {
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+      errors.push(`${file.name}: ${sizeMb} MB exceeds the 8 MB per-image limit.`);
+      continue;
+    }
+    valid.push(file);
+  }
+
+  return { valid, errors };
+}
+
+export function getLeadSubStatusConfig(subStatus: string | null | undefined) {
+  if (subStatus && subStatus in LEAD_SUB_STATUS_CONFIG) {
+    return LEAD_SUB_STATUS_CONFIG[subStatus as LeadSubStatusKey];
+  }
+  return LEAD_SUB_STATUS_CONFIG.none;
+}
 
 export const PRIORITY_TIER_OPTIONS: {
   value: PriorityTier;

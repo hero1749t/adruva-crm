@@ -2,13 +2,24 @@ import { useDraggable } from "@dnd-kit/core";
 import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { Building2, Phone } from "lucide-react";
+import { LeadTimerBadge } from "./LeadTimerBadge";
+import { getLeadSubStatusConfig } from "@/lib/lead-config";
 
 interface Lead {
   id: string;
   name: string;
   company_name: string | null;
   phone: string;
+  status?: string;
+  sub_status?: string | null;
   assigned_to: string | null;
+  assigned_at?: string | null;
+  accepted_at?: string | null;
+  contacted_at?: string | null;
+  next_followup_at?: string | null;
+  stage_sla_deadline_at?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
   profiles?: { name: string } | null;
 }
 
@@ -66,6 +77,14 @@ export default function KanbanCard({ lead, isDragging, canDrag }: Props) {
           <span className="text-[10px] text-muted-foreground truncate">{assignedName}</span>
         </div>
       )}
+      <div className="mt-2 flex flex-wrap items-center gap-1">
+        <LeadTimerBadge lead={lead} compact />
+        {lead.sub_status && lead.sub_status !== "none" && (
+          <span className={cn("rounded-full px-1.5 py-0.5 font-mono text-[9px]", getLeadSubStatusConfig(lead.sub_status).color)}>
+            {getLeadSubStatusConfig(lead.sub_status).label}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

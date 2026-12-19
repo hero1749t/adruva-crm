@@ -487,6 +487,8 @@ const DRIVE_CATEGORY_LABELS = {
   invoice: "Invoices",
   audit: "Audits & Reports",
   meeting_notes: "Meeting Notes",
+  outreach_evidence: "Outreach Evidence",
+  response_evidence: "Response Evidence",
   asset: "Assets & Briefs",
   general: "General",
 };

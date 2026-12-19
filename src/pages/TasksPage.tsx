@@ -58,11 +58,16 @@ const TasksPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebounce(search, 400);
-  const [viewFilter, setViewFilter] = useState<"active" | "completed">("active");
-  const [statusFilter, setStatusFilter] = useState(searchParams.get("status") || "all");
+  const initialStatusParam = searchParams.get("status");
+  const [viewFilter, setViewFilter] = useState<"active" | "completed">(
+    initialStatusParam === "completed" ? "completed" : "active"
+  );
+  const [statusFilter, setStatusFilter] = useState(
+    initialStatusParam && initialStatusParam !== "completed" ? initialStatusParam : "all"
+  );
   const [priorityFilter, setPriorityFilter] = useState("all");
-  const [assignedFilter, setAssignedFilter] = useState("all");
-  const [dateFilter, setDateFilter] = useState("all");
+  const [assignedFilter, setAssignedFilter] = useState(searchParams.get("assigned_to") || "all");
+  const [dateFilter, setDateFilter] = useState(searchParams.get("due") || "all");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [page, setPage] = useState(1);
   const perPage = 25;
@@ -85,16 +90,23 @@ const TasksPage = () => {
 
   useEffect(() => {
     const paramStatus = searchParams.get("status");
-    if (!paramStatus) return;
+    const paramAssigned = searchParams.get("assigned_to");
+    const paramDue = searchParams.get("due");
+
     if (paramStatus === "completed") {
       setViewFilter("completed");
       setStatusFilter("all");
-      setPage(1);
-    } else if (paramStatus in taskStatusConfig) {
+    } else if (paramStatus && paramStatus in taskStatusConfig) {
       setViewFilter("active");
       setStatusFilter(paramStatus);
-      setPage(1);
+    } else {
+      setViewFilter("active");
+      setStatusFilter("all");
     }
+
+    setAssignedFilter(paramAssigned || "all");
+    setDateFilter(paramDue || "all");
+    setPage(1);
   }, [searchParams]);
 
   useEffect(() => {
@@ -142,7 +154,11 @@ const TasksPage = () => {
         let startDate = "";
         let endDate = "";
         if (dateFilter === "today") {
-          startDate = now.toISOString().split("T")[0];
+          const todayPrefix = now.toISOString().split("T")[0];
+          const tomorrow = new Date(now);
+          tomorrow.setDate(tomorrow.getDate() + 1);
+          startDate = todayPrefix;
+          endDate = tomorrow.toISOString().split("T")[0];
         } else if (dateFilter === "yesterday") {
           const yesterday = new Date(now);
           yesterday.setDate(yesterday.getDate() - 1);
