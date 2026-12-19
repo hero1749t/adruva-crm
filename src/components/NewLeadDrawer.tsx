@@ -21,13 +21,18 @@ import {
 } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { PRIORITY_TIER_OPTIONS } from "@/lib/lead-config";
-
-const phoneRegex = /^[+]?[\d\s\-()]{7,15}$/;
+import { validateAndNormalizePhone } from "@/lib/contact-validation";
 
 const leadSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(100, "Max 100 characters"),
   email: z.string().trim().email("Invalid email").max(255, "Max 255 characters"),
-  phone: z.string().trim().min(1, "Phone is required").regex(phoneRegex, "Invalid phone number"),
+  phone: z
+    .string()
+    .trim()
+    .min(1, "Phone is required")
+    .refine((val) => validateAndNormalizePhone(val).valid, {
+      message: "Enter a valid 10-digit mobile number or +country-code number (10–15 digits)",
+    }),
   company_name: z.string().trim().max(100, "Max 100 characters").optional().or(z.literal("")),
   priority_tier: z.string().optional().or(z.literal("")),
   assigned_to: z.string().optional().or(z.literal("")),
@@ -112,7 +117,8 @@ const NewLeadDrawer = ({ open, onOpenChange }: NewLeadDrawerProps) => {
   const createLead = useMutation({
     mutationFn: async (values: LeadFormValues) => {
       const normalizedEmail = values.email.trim().toLowerCase();
-      const normalizedPhone = values.phone.trim();
+      const phoneResult = validateAndNormalizePhone(values.phone);
+      const normalizedPhone = phoneResult.valid ? phoneResult.formatted : values.phone.trim();
       const [dupEmail, dupPhone] = await Promise.all([
         checkEmailUnique(normalizedEmail),
         checkPhoneUnique(normalizedPhone),

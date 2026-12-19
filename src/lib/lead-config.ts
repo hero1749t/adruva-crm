@@ -212,6 +212,28 @@ export function hasPassedWonQualification(lead: {
   return getLeadGateCount(lead) === 5 && (lead.scorecard_total ?? 0) >= SCORECARD_MIN_WON_POINTS;
 }
 
+export function canAccessLeadQualification(status: string | null | undefined): {
+  unlocked: boolean;
+  readOnly: boolean;
+  reason?: string;
+} {
+  if (!status || status === "new_lead" || status === "accepted") {
+    return {
+      unlocked: false,
+      readOnly: true,
+      reason: "5-Gate & 21-Point discovery unlocks once the lead responds and enters In Progress.",
+    };
+  }
+  if (status === "contacted") {
+    return {
+      unlocked: false,
+      readOnly: true,
+      reason: "Upload response evidence and move to In Progress to complete 5-Gate discovery.",
+    };
+  }
+  return { unlocked: true, readOnly: false };
+}
+
 export function getLeadDateRangeBounds(dateFilter: string): { startDate?: string; endDate?: string } {
   if (dateFilter === "all") return {};
   const now = new Date();

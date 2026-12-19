@@ -28,31 +28,65 @@ import {
 import type { Database } from "@/integrations/supabase/types";
 
 type TaskPriority = Database["public"]["Enums"]["task_priority"];
+export type LeadTaskType = "general" | "call" | "follow_up" | "discovery" | "meeting_prep" | "proposal";
+
+export const TASK_TYPE_OPTIONS: { value: LeadTaskType; label: string }[] = [
+  { value: "call", label: "Call" },
+  { value: "follow_up", label: "Follow-up" },
+  { value: "discovery", label: "Discovery Call" },
+  { value: "meeting_prep", label: "Meeting Prep" },
+  { value: "proposal", label: "Send Proposal" },
+  { value: "general", label: "General Task" },
+];
 
 interface NewTaskDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   defaultDate: Date;
+  defaultLeadId?: string;
+  defaultLeadName?: string;
+  defaultEntityType?: "client" | "lead";
+  defaultTaskType?: LeadTaskType;
+  defaultTitle?: string;
 }
 
-const NewTaskDialog = ({ open, onOpenChange, defaultDate }: NewTaskDialogProps) => {
+const NewTaskDialog = ({
+  open,
+  onOpenChange,
+  defaultDate,
+  defaultLeadId,
+  defaultLeadName,
+  defaultEntityType,
+  defaultTaskType = "general",
+  defaultTitle = "",
+}: NewTaskDialogProps) => {
   const { toast } = useToast();
   const { profile } = useAuth();
   const queryClient = useQueryClient();
   const { can, isOwner, isAdmin } = usePermissions();
   const isOwnerOrAdmin = isOwner || isAdmin || can("tasks", "create");
 
-  const [title, setTitle] = useState("");
+  const [entityMode, setEntityMode] = useState<"client" | "lead">(
+    defaultLeadId ? "lead" : defaultEntityType || "client"
+  );
+  const [title, setTitle] = useState(defaultTitle);
   const [clientId, setClientId] = useState("");
+  const [leadId, setLeadId] = useState(defaultLeadId || "");
+  const [taskType, setTaskType] = useState<LeadTaskType>(defaultTaskType);
   const [priority, setPriority] = useState<TaskPriority>("medium");
   const [deadlineDate, setDeadlineDate] = useState(() => format(defaultDate, "yyyy-MM-dd"));
   const [notes, setNotes] = useState("");
+  const [assignedTo, setAssignedTo] = useState("");
 
   useEffect(() => {
     if (open) {
       setDeadlineDate(format(defaultDate, "yyyy-MM-dd"));
+      setEntityMode(defaultLeadId ? "lead" : defaultEntityType || "client");
+      setLeadId(defaultLeadId || "");
+      setTaskType(defaultLeadId && defaultTaskType === "general" ? "call" : defaultTaskType);
+      if (defaultTitle) setTitle(defaultTitle);
     }
-  }, [open, defaultDate]);
+  }, [open, defaultDate, defaultLeadId, defaultEntityType, defaultTaskType, defaultTitle]);
 
   const { data: clients = [] } = useQuery({
     queryKey: ["clients-select"],
@@ -64,7 +98,21 @@ const NewTaskDialog = ({ open, onOpenChange, defaultDate }: NewTaskDialogProps) 
         .order("client_name");
       return data || [];
     },
-    enabled: open,
+    enabled: open && entityMode === "client",
+  });
+
+  const { data: leadsList = [] } = useQuery({
+    queryKey: ["leads-select"],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("leads")
+        .select("id, name, company_name, status")
+        .eq("is_deleted", false)
+        .not("status", "in", "(rejected,lead_lost)")
+        .order("name");
+      return data || [];
+    },
+    enabled: open && entityMode === "lead" && !defaultLeadId,
   });
 
   const { data: teamMembers = [] } = useQuery({
@@ -80,8 +128,6 @@ const NewTaskDialog = ({ open, onOpenChange, defaultDate }: NewTaskDialogProps) 
     enabled: open,
   });
 
-  const [assignedTo, setAssignedTo] = useState("");
-
   // Auto-assign to self for team members
   useEffect(() => {
     if (open && !isOwnerOrAdmin && profile?.id) {
@@ -95,43 +141,73 @@ const NewTaskDialog = ({ open, onOpenChange, defaultDate }: NewTaskDialogProps) 
 
   const createTask = useMutation({
     mutationFn: async () => {
-      const { data, error } = await supabase.from("tasks").insert({
-        task_title: title,
-        client_id: clientId,
-        priority,
-        deadline: resolvedDeadline.toISOString(),
-        assigned_to: assignedTo || null,
-        notes: notes || null,
-        status: "pending",
-      }).select("id").single();
+      const targetLeadId = entityMode === "lead" ? leadId : null;
+      const targetClientId = entityMode === "client" ? clientId : null;
+      const { data, error } = await supabase
+        .from("tasks")
+        .insert({
+          task_title: title.trim(),
+          client_id: targetClientId,
+          lead_id: targetLeadId,
+          task_type: taskType,
+          priority,
+          deadline: resolvedDeadline.toISOString(),
+          assigned_to: assignedTo || null,
+          notes: notes.trim() || null,
+          status: "pending",
+        } as any)
+        .select("id")
+        .single();
       if (error) throw error;
-      return { id: data.id };
+
+      if (targetLeadId) {
+        const assigneeName = teamMembers.find((m) => m.id === assignedTo)?.name || "Unassigned";
+        await supabase.from("lead_activities").insert({
+          lead_id: targetLeadId,
+          type: "task",
+          content: `Assigned ${TASK_TYPE_OPTIONS.find((t) => t.value === taskType)?.label || "Task"}: "${title.trim()}" → ${assigneeName} (Due ${format(resolvedDeadline, "MMM d")})`,
+          created_by: profile?.id || null,
+        });
+      }
+
+      return { id: data.id, targetLeadId };
     },
     onSuccess: (result) => {
-      logActivity({ entity: "task", entityId: result.id, action: "created", metadata: { name: title } });
+      logActivity({ entity: "task", entityId: result.id, action: "created", metadata: { name: title, lead_id: result.targetLeadId } });
       toast({ title: "Task created", description: `"${title}" added for ${format(resolvedDeadline, "MMM d, yyyy")}` });
-      // Notify assigned member
+
       if (assignedTo) {
         const member = teamMembers.find((m) => m.id === assignedTo);
         const client = clients.find((c) => c.id === clientId);
+        const leadObj = leadsList.find((l) => l.id === leadId);
+        const targetName =
+          entityMode === "lead"
+            ? defaultLeadName || leadObj?.company_name || leadObj?.name || "Lead"
+            : client?.client_name;
+
         notifyTaskAssignmentInApp({
           taskId: result.id,
           taskTitle: title,
           assignedToId: assignedTo,
           assignedToName: member?.name,
-          clientName: client?.client_name,
+          clientName: targetName,
         });
         notifyTaskAssigned({
           taskTitle: title,
           assignedToId: assignedTo,
           assignedToName: member?.name,
-          clientName: client?.client_name,
+          clientName: targetName,
           deadline: resolvedDeadline.toISOString(),
         });
       }
+
       queryClient.invalidateQueries({ queryKey: ["calendar-tasks"] });
       queryClient.invalidateQueries({ queryKey: ["tasks"] });
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      if (result.targetLeadId) {
+        queryClient.invalidateQueries({ queryKey: ["lead-tasks", result.targetLeadId] });
+        queryClient.invalidateQueries({ queryKey: ["lead-activities", result.targetLeadId] });
+      }
       resetAndClose();
     },
     onError: (err: any) => {
@@ -142,20 +218,21 @@ const NewTaskDialog = ({ open, onOpenChange, defaultDate }: NewTaskDialogProps) 
   const resetAndClose = () => {
     setTitle("");
     setClientId("");
+    if (!defaultLeadId) setLeadId("");
     setPriority("medium");
     setNotes("");
     setAssignedTo("");
     onOpenChange(false);
   };
 
-  const canSubmit = title.trim() && clientId;
+  const canSubmit = Boolean(title.trim() && (entityMode === "lead" ? leadId : clientId));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="font-display">
-            New Task — {format(resolvedDeadline, "MMM d, yyyy")}
+            {defaultLeadId ? `Assign Lead Task — ${defaultLeadName || "Lead"}` : `New Task — ${format(resolvedDeadline, "MMM d, yyyy")}`}
           </DialogTitle>
         </DialogHeader>
 
@@ -166,11 +243,37 @@ const NewTaskDialog = ({ open, onOpenChange, defaultDate }: NewTaskDialogProps) 
           }}
           className="space-y-4"
         >
+          {!defaultLeadId && (
+            <div className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-muted/20 p-1">
+              <button
+                type="button"
+                onClick={() => setEntityMode("client")}
+                className={`rounded-md py-1.5 text-xs font-medium transition-colors ${
+                  entityMode === "client" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Client Task
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEntityMode("lead");
+                  if (taskType === "general") setTaskType("call");
+                }}
+                className={`rounded-md py-1.5 text-xs font-medium transition-colors ${
+                  entityMode === "lead" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Lead Call / Follow-up
+              </button>
+            </div>
+          )}
+
           <div className="space-y-2">
             <Label htmlFor="task-title">Title</Label>
             <Input
               id="task-title"
-              placeholder="e.g. Monthly SEO report"
+              placeholder={entityMode === "lead" ? "e.g. Discovery call with decision maker" : "e.g. Monthly SEO report"}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               autoFocus
@@ -178,21 +281,62 @@ const NewTaskDialog = ({ open, onOpenChange, defaultDate }: NewTaskDialogProps) 
           </div>
 
           <div className="grid grid-cols-2 gap-4">
+            {entityMode === "client" ? (
+              <div className="space-y-2">
+                <Label>Client</Label>
+                <Select value={clientId} onValueChange={setClientId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select client" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {clients.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.client_name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <Label>Lead</Label>
+                {defaultLeadId ? (
+                  <Input value={defaultLeadName || defaultLeadId} disabled className="bg-muted/40 text-xs" />
+                ) : (
+                  <Select value={leadId} onValueChange={setLeadId}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select lead" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {leadsList.map((l) => (
+                        <SelectItem key={l.id} value={l.id}>
+                          {l.company_name ? `${l.name} (${l.company_name})` : l.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </div>
+            )}
+
             <div className="space-y-2">
-              <Label>Client</Label>
-              <Select value={clientId} onValueChange={setClientId}>
+              <Label>Task Type</Label>
+              <Select value={taskType} onValueChange={(v) => setTaskType(v as LeadTaskType)}>
                 <SelectTrigger>
-                  <SelectValue placeholder="Select client" />
+                  <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {clients.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.client_name}
+                  {TASK_TYPE_OPTIONS.map((opt) => (
+                    <SelectItem key={opt.value} value={opt.value}>
+                      {opt.label}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-3">
             <div className="space-y-2">
               <Label htmlFor="task-deadline">Deadline</Label>
               <Input
@@ -202,9 +346,7 @@ const NewTaskDialog = ({ open, onOpenChange, defaultDate }: NewTaskDialogProps) 
                 onChange={(e) => setDeadlineDate(e.target.value)}
               />
             </div>
-          </div>
 
-          <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>Priority</Label>
               <Select value={priority} onValueChange={(v) => setPriority(v as TaskPriority)}>
@@ -220,7 +362,7 @@ const NewTaskDialog = ({ open, onOpenChange, defaultDate }: NewTaskDialogProps) 
               </Select>
             </div>
 
-            {isOwnerOrAdmin && (
+            {(isOwnerOrAdmin || entityMode === "lead") && (
               <div className="space-y-2">
                 <Label>Assign to</Label>
                 <Select value={assignedTo} onValueChange={setAssignedTo}>
@@ -243,7 +385,7 @@ const NewTaskDialog = ({ open, onOpenChange, defaultDate }: NewTaskDialogProps) 
             <Label htmlFor="task-notes">Notes (optional)</Label>
             <Textarea
               id="task-notes"
-              placeholder="Any additional details…"
+              placeholder="Call script notes, meeting prep checklist, etc."
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               rows={2}

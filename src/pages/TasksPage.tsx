@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Search, Plus, Download, UserPlus, CheckCircle2, X, ChevronLeft, ChevronRight, User, Trash2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -121,7 +121,7 @@ const TasksPage = () => {
 
       let query = supabase
         .from("tasks")
-        .select("*, clients!tasks_client_id_fkey(client_name, company_name), profiles!tasks_assigned_to_fkey(name)", { count: "exact" })
+        .select("*, clients!tasks_client_id_fkey(client_name, company_name), leads!tasks_lead_id_fkey(id, name, company_name), profiles!tasks_assigned_to_fkey(name)", { count: "exact" })
         .order("deadline", { ascending: true })
         .range(from, to);
 
@@ -465,7 +465,7 @@ const TasksPage = () => {
                 <th className="w-10 px-3 py-3"><Checkbox checked={allSelected && tasks.length > 0} onCheckedChange={toggleAll} aria-label="Select all" /></th>
               )}
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Task</th>
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Client</th>
+              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Client / Lead</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Priority</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Status</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Assigned To</th>
@@ -488,7 +488,12 @@ const TasksPage = () => {
                 const priorityConf = taskPriorityConfig[task.priority || "medium"];
                 const statusConf = taskStatusConfig[task.status || "pending"];
                 const isOverdue = task.status === "overdue";
-                const clientName = task.business_name || (task as any).clients?.company_name || (task as any).clients?.client_name || "—";
+                const clientName = task.business_name || (task as any).clients?.company_name || (task as any).clients?.client_name;
+                const leadInfo = (task as any).leads as { id?: string; name?: string; company_name?: string | null } | null;
+                const leadLabel = leadInfo ? (leadInfo.company_name || leadInfo.name || "Lead") : null;
+                const taskTypeLabel = (task as any).task_type && (task as any).task_type !== "general"
+                  ? String((task as any).task_type).replace("_", " ")
+                  : null;
                 const assignedName = (task as any).profiles?.name || "Unassigned";
                 const isSelected = selected.has(task.id);
                 const canManageTask = isOwnerOrAdmin || task.assigned_to === profile?.id;
@@ -507,9 +512,23 @@ const TasksPage = () => {
                         <Checkbox checked={isSelected} onCheckedChange={() => toggleSelect(task.id)} aria-label={`Select ${task.task_title}`} />
                       </td>
                     )}
-                    <td className="px-4 py-3 font-medium text-foreground">{task.task_title}</td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      <div>{clientName}</div>
+                    <td className="px-4 py-3 font-medium text-foreground">
+                      <div>{task.task_title}</div>
+                      {taskTypeLabel && (
+                        <span className="mt-0.5 inline-block rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-sky-400">
+                          {taskTypeLabel}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-muted-foreground" onClick={(e) => leadInfo?.id && e.stopPropagation()}>
+                      {leadInfo?.id ? (
+                        <Link to={`/leads/${leadInfo.id}`} className="inline-flex items-center gap-1.5 text-primary hover:underline">
+                          <span className="rounded bg-primary/15 px-1.5 py-0.5 font-mono text-[9px] uppercase">Lead</span>
+                          <span>{leadLabel}</span>
+                        </Link>
+                      ) : (
+                        <div>{clientName || "—"}</div>
+                      )}
                       {task.service_template_name && (
                         <div className="text-[10px] uppercase tracking-wider text-primary">{task.service_template_name}</div>
                       )}

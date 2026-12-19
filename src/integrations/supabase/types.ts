@@ -887,6 +887,57 @@ export type Database = {
           },
         ]
       }
+      lead_contact_history: {
+        Row: {
+          change_reason: string | null
+          changed_at: string
+          changed_by: string | null
+          field_name: string
+          id: string
+          lead_id: string
+          new_value: string | null
+          old_value: string | null
+          revision_number: number
+        }
+        Insert: {
+          change_reason?: string | null
+          changed_at?: string
+          changed_by?: string | null
+          field_name: string
+          id?: string
+          lead_id: string
+          new_value?: string | null
+          old_value?: string | null
+          revision_number?: number
+        }
+        Update: {
+          change_reason?: string | null
+          changed_at?: string
+          changed_by?: string | null
+          field_name?: string
+          id?: string
+          lead_id?: string
+          new_value?: string | null
+          old_value?: string | null
+          revision_number?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "lead_contact_history_changed_by_fkey"
+            columns: ["changed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "lead_contact_history_lead_id_fkey"
+            columns: ["lead_id"]
+            isOneToOne: false
+            referencedRelation: "leads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       leads: {
         Row: {
           accepted_at: string | null
@@ -895,14 +946,24 @@ export type Database = {
           assigned_to: string | null
           budget: Database["public"]["Enums"]["lead_budget"] | null
           business_type: string | null
+          company_logo_url: string | null
           company_name: string | null
+          contact_change_reason: string | null
           contacted_at: string | null
           converted_client_id: string | null
           created_at: string | null
+          directory_links: Json
           email: string
+          email_change_count: number
+          email_verified: boolean
+          email_verified_at: string | null
+          email_verified_by: string | null
+          facebook_url: string | null
           followup_notes: string | null
           id: string
+          instagram_url: string | null
           is_deleted: boolean | null
+          linkedin_url: string | null
           meeting_at: string | null
           meeting_notes: string | null
           moved_to_meeting: boolean
@@ -912,6 +973,10 @@ export type Database = {
           notes: string | null
           observations: string | null
           phone: string
+          phone_change_count: number
+          phone_verified: boolean
+          phone_verified_at: string | null
+          phone_verified_by: string | null
           primary_offer: string | null
           priority_tier: string | null
           public_trigger: string | null
@@ -952,14 +1017,24 @@ export type Database = {
           assigned_to?: string | null
           budget?: Database["public"]["Enums"]["lead_budget"] | null
           business_type?: string | null
+          company_logo_url?: string | null
           company_name?: string | null
+          contact_change_reason?: string | null
           contacted_at?: string | null
           converted_client_id?: string | null
           created_at?: string | null
+          directory_links?: Json
           email: string
+          email_change_count?: number
+          email_verified?: boolean
+          email_verified_at?: string | null
+          email_verified_by?: string | null
+          facebook_url?: string | null
           followup_notes?: string | null
           id?: string
+          instagram_url?: string | null
           is_deleted?: boolean | null
+          linkedin_url?: string | null
           meeting_at?: string | null
           meeting_notes?: string | null
           moved_to_meeting?: boolean
@@ -969,6 +1044,10 @@ export type Database = {
           notes?: string | null
           observations?: string | null
           phone: string
+          phone_change_count?: number
+          phone_verified?: boolean
+          phone_verified_at?: string | null
+          phone_verified_by?: string | null
           primary_offer?: string | null
           priority_tier?: string | null
           public_trigger?: string | null
@@ -1009,14 +1088,24 @@ export type Database = {
           assigned_to?: string | null
           budget?: Database["public"]["Enums"]["lead_budget"] | null
           business_type?: string | null
+          company_logo_url?: string | null
           company_name?: string | null
+          contact_change_reason?: string | null
           contacted_at?: string | null
           converted_client_id?: string | null
           created_at?: string | null
+          directory_links?: Json
           email?: string
+          email_change_count?: number
+          email_verified?: boolean
+          email_verified_at?: string | null
+          email_verified_by?: string | null
+          facebook_url?: string | null
           followup_notes?: string | null
           id?: string
+          instagram_url?: string | null
           is_deleted?: boolean | null
+          linkedin_url?: string | null
           meeting_at?: string | null
           meeting_notes?: string | null
           moved_to_meeting?: boolean
@@ -1026,6 +1115,10 @@ export type Database = {
           notes?: string | null
           observations?: string | null
           phone?: string
+          phone_change_count?: number
+          phone_verified?: boolean
+          phone_verified_at?: string | null
+          phone_verified_by?: string | null
           primary_offer?: string | null
           priority_tier?: string | null
           public_trigger?: string | null
@@ -1464,12 +1557,13 @@ export type Database = {
         Row: {
           assigned_to: string | null
           business_name: string | null
-          client_id: string
+          client_id: string | null
           completed_at: string | null
           created_at: string | null
           deadline: string
           gmb_link: string | null
           id: string
+          lead_id: string | null
           meta_link: string | null
           notes: string | null
           paused_reason: string | null
@@ -1479,18 +1573,20 @@ export type Database = {
           start_date: string | null
           status: Database["public"]["Enums"]["task_status"] | null
           task_title: string
+          task_type: string
           updated_at: string | null
           website_link: string | null
         }
         Insert: {
           assigned_to?: string | null
           business_name?: string | null
-          client_id: string
+          client_id?: string | null
           completed_at?: string | null
           created_at?: string | null
           deadline: string
           gmb_link?: string | null
           id?: string
+          lead_id?: string | null
           meta_link?: string | null
           notes?: string | null
           paused_reason?: string | null
@@ -1500,18 +1596,20 @@ export type Database = {
           start_date?: string | null
           status?: Database["public"]["Enums"]["task_status"] | null
           task_title: string
+          task_type?: string
           updated_at?: string | null
           website_link?: string | null
         }
         Update: {
           assigned_to?: string | null
           business_name?: string | null
-          client_id?: string
+          client_id?: string | null
           completed_at?: string | null
           created_at?: string | null
           deadline?: string
           gmb_link?: string | null
           id?: string
+          lead_id?: string | null
           meta_link?: string | null
           notes?: string | null
           paused_reason?: string | null
@@ -1521,6 +1619,7 @@ export type Database = {
           start_date?: string | null
           status?: Database["public"]["Enums"]["task_status"] | null
           task_title?: string
+          task_type?: string
           updated_at?: string | null
           website_link?: string | null
         }

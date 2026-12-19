@@ -155,6 +155,7 @@ export default function TaskDetailDrawer({ task, open, onOpenChange }: TaskDetai
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["tasks"] });
       queryClient.invalidateQueries({ queryKey: ["calendar-tasks"] });
+      if (task?.lead_id) queryClient.invalidateQueries({ queryKey: ["lead-tasks", task.lead_id] });
       toast({ title: "Task updated" });
       setEditing(false);
       onOpenChange(false);
@@ -174,6 +175,7 @@ export default function TaskDetailDrawer({ task, open, onOpenChange }: TaskDetai
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["tasks"] });
       queryClient.invalidateQueries({ queryKey: ["calendar-tasks"] });
+      if (task?.lead_id) queryClient.invalidateQueries({ queryKey: ["lead-tasks", task.lead_id] });
       toast({ title: "Task deleted" });
       setDeleteDialogOpen(false);
       onOpenChange(false);
@@ -187,7 +189,8 @@ export default function TaskDetailDrawer({ task, open, onOpenChange }: TaskDetai
 
   const priority = priorityConfig[task.priority || "medium"];
   const status = statusConfig[task.status || "pending"];
-  const clientName = task.clients?.client_name || "—";
+  const clientName = task.clients?.client_name || (task.leads ? `${task.leads.name}${task.leads.company_name ? ` (${task.leads.company_name})` : ""}` : "—");
+  const isLeadTask = Boolean(task.lead_id && !task.client_id);
   const assignedName = task.profiles?.name || "Unassigned";
   const hasLinks = task.website_link || task.gmb_link || task.meta_link;
   const canEdit = isOwnerOrAdmin || task.assigned_to === profile?.id;
@@ -288,7 +291,7 @@ export default function TaskDetailDrawer({ task, open, onOpenChange }: TaskDetai
             <>
               <Separator className="my-4" />
               <div className="space-y-1">
-                <DetailRow icon={Building2} label="Client">{clientName}</DetailRow>
+                <DetailRow icon={Building2} label={isLeadTask ? "Lead" : "Client"}>{clientName}</DetailRow>
                 <DetailRow icon={User} label="Assigned To">{assignedName}</DetailRow>
                 <DetailRow icon={Calendar} label="Deadline">
                   {task.deadline ? new Date(task.deadline).toLocaleDateString("en-US", { weekday: "short", year: "numeric", month: "short", day: "numeric" }) : "—"}
@@ -330,6 +333,7 @@ export default function TaskDetailDrawer({ task, open, onOpenChange }: TaskDetai
                 entityId={task.id}
                 entityName={task.task_title}
                 clientId={task.client_id}
+                leadId={task.lead_id}
                 status={task.status}
                 priority={task.priority}
                 canEdit={canEdit}

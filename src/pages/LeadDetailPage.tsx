@@ -18,9 +18,13 @@ import { MeetingQualificationDialog } from "@/components/leads/MeetingQualificat
 import { LeadLostDialog, markLeadsAsLost } from "@/components/leads/LeadLostDialog";
 import { LeadEvidenceDialog, type LeadEvidenceDialogMode } from "@/components/leads/LeadEvidenceDialog";
 import { LeadTimerBadge } from "@/components/leads/LeadTimerBadge";
+import { CompanyLogoAvatar } from "@/components/leads/BrandSquircleIcons";
+import { LeadContactCard } from "@/components/leads/LeadContactCard";
+import NewTaskDialog from "@/components/NewTaskDialog";
+import { getCategoryLabel, openOrDownloadCrmDocument, type CrmDocumentRow } from "@/lib/drive-documents";
 import {
   ArrowLeft, Phone, Mail, Building2, Globe, StickyNote,
-  Check, X, Pencil, Calendar, FileText, Loader2, Trash2, CalendarCheck, Link2, Sparkles, ExternalLink, UserX, GitBranch, UserCheck, ClipboardCheck, Clock, ImagePlus,
+  Check, X, Pencil, Calendar, FileText, Loader2, Trash2, CalendarCheck, Link2, Sparkles, ExternalLink, UserX, GitBranch, UserCheck, ClipboardCheck, Clock, ImagePlus, Lock, ListTodo, Plus, History, CheckCircle2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,6 +42,7 @@ import {
   PRIMARY_OFFER_OPTIONS,
   PRIORITY_TIER_MAP,
   PRIORITY_TIER_OPTIONS,
+  canAccessLeadQualification,
   canUserAcceptOrRejectNewLead,
   getLeadStatusConfig,
   getLeadSubStatusConfig,
@@ -72,6 +77,12 @@ function getCurrentFunnelStepIndex(lead: {
 
 function getFunnelEventDisplay(type: string, content: string): { badge: string; Icon: typeof GitBranch } {
   const lower = content.toLowerCase();
+  if (type === "contact_audit" || lower.includes("updated (#") || lower.includes("verified (blue tick)")) {
+    return { badge: "Contact Audit", Icon: History };
+  }
+  if (type === "task" || lower.includes("assigned discovery") || lower.includes("assigned call") || lower.includes("assigned follow-up")) {
+    return { badge: "Task", Icon: ListTodo };
+  }
   if (lower.includes("converted to client")) return { badge: "Client", Icon: UserCheck };
   if (lower.includes("rejected")) return { badge: "Rejected", Icon: UserX };
   if (type === "meeting" || lower.includes("meeting")) return { badge: "Meeting", Icon: CalendarCheck };
@@ -111,6 +122,7 @@ const LeadDetailPage = () => {
   const [lostDefaultCode, setLostDefaultCode] = useState("below-benchmark");
   const [lostCurrentScore, setLostCurrentScore] = useState<number | null | undefined>(undefined);
   const [evidenceMode, setEvidenceMode] = useState<LeadEvidenceDialogMode | null>(null);
+  const [leadTaskDialogOpen, setLeadTaskDialogOpen] = useState(false);
 
   // Inline edit state
   const [editingField, setEditingField] = useState<string | null>(null);
@@ -154,6 +166,36 @@ const LeadDetailPage = () => {
         .eq("lead_id", id!)
         .order("created_at", { ascending: false });
       return data || [];
+    },
+    enabled: !!id,
+  });
+
+  // Fetch tasks linked to this lead
+  const { data: leadTasks = [] } = useQuery({
+    queryKey: ["lead-tasks", id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("tasks")
+        .select("*, profiles!tasks_assigned_to_fkey(name)")
+        .eq("lead_id", id!)
+        .order("deadline", { ascending: true });
+      if (error) return [];
+      return data || [];
+    },
+    enabled: !!id,
+  });
+
+  // Fetch outreach/response evidence & lead documents for Funnel Activity
+  const { data: funnelEvidenceDocs = [] } = useQuery({
+    queryKey: ["lead-funnel-evidence", id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("crm_documents")
+        .select("*")
+        .or(`lead_id.eq.${id},entity_id.eq.${id}`)
+        .order("created_at", { ascending: false });
+      if (error) return [];
+      return (data || []) as CrmDocumentRow[];
     },
     enabled: !!id,
   });
@@ -457,11 +499,20 @@ const LeadDetailPage = () => {
         <Button variant="ghost" size="sm" onClick={() => navigate("/leads")} className="gap-2 text-muted-foreground self-start">
           <ArrowLeft className="h-4 w-4" /> Back
         </Button>
-        <div className="flex-1 min-w-0">
-          <h1 className="font-display text-xl font-bold tracking-tight text-foreground sm:text-2xl truncate">{lead.name}</h1>
-          {lead.company_name && (
-            <p className="text-sm text-muted-foreground truncate">{lead.company_name}</p>
-          )}
+        <div className="flex flex-1 min-w-0 items-center gap-3">
+          <CompanyLogoAvatar
+            companyName={lead.company_name}
+            leadName={lead.name}
+            websiteUrl={lead.website_url}
+            logoUrl={lead.company_logo_url}
+            size="lg"
+          />
+          <div className="min-w-0 flex-1">
+            <h1 className="font-display text-xl font-bold tracking-tight text-foreground sm:text-2xl truncate">{lead.name}</h1>
+            {lead.company_name && (
+              <p className="text-sm text-muted-foreground truncate">{lead.company_name}</p>
+            )}
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start">
           {lead.website_url && (
@@ -706,25 +757,38 @@ const LeadDetailPage = () => {
                   </SelectContent>
                 </Select>
               </div>
-              {canManageLead && (
-                <div className="pt-1">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="w-full justify-between text-xs"
-                    onClick={() => setQualDialogMode("meeting")}
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <ClipboardCheck className="h-3.5 w-3.5 text-primary" />
-                      5-Gate & 21-Pt Qualification
-                    </span>
-                    <span className="font-mono text-[10px] text-muted-foreground">
-                      {lead.scorecard_total ?? 0}/21
-                    </span>
-                  </Button>
-                </div>
-              )}
+              {canManageLead && (() => {
+                const qualAccess = canAccessLeadQualification(lead.status);
+                return (
+                  <div className="pt-1 space-y-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={!qualAccess.unlocked}
+                      className="w-full justify-between text-xs"
+                      onClick={() => setQualDialogMode("meeting")}
+                    >
+                      <span className="flex items-center gap-1.5">
+                        {qualAccess.unlocked ? (
+                          <ClipboardCheck className="h-3.5 w-3.5 text-primary" />
+                        ) : (
+                          <Lock className="h-3.5 w-3.5 text-muted-foreground" />
+                        )}
+                        5-Gate & 21-Pt Qualification
+                      </span>
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        {qualAccess.unlocked ? `${lead.scorecard_total ?? 0}/21` : "Locked"}
+                      </span>
+                    </Button>
+                    {!qualAccess.unlocked && qualAccess.reason && (
+                      <p className="text-[11px] leading-snug text-muted-foreground">
+                        {qualAccess.reason}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
@@ -738,18 +802,96 @@ const LeadDetailPage = () => {
             canEdit={canManageLead}
           />
 
-          {/* Contact Info Card */}
-          <div className="rounded-xl border border-border bg-card p-4">
-            <h2 className="mb-2 font-mono text-[10px] font-medium uppercase tracking-widest text-primary">
-              Contact Information
-            </h2>
-            <div className="space-y-0.5">
-              <InfoRow icon={Phone} label="Phone" field="phone" value={lead.phone} />
-              <InfoRow icon={Mail} label="Email" field="email" value={lead.email} />
-              <InfoRow icon={Building2} label="Company" field="company_name" value={lead.company_name} />
-              <InfoRow icon={Globe} label="Website URL" field="website_url" value={lead.website_url} isUrl />
-              <InfoRow icon={Link2} label="Source URL" field="source_url" value={lead.source_url} isUrl />
+          {/* Contact Info Card (Branded Squircle Icons, Validation, Blue Tick & Audit History) */}
+          <LeadContactCard
+            lead={lead}
+            canEdit={canManageLead}
+            onSaveLeadFields={(updates) => updateLead.mutateAsync(updates)}
+            isSaving={updateLead.isPending}
+            teamMembers={teamMembers}
+          />
+
+          {/* Lead Tasks & Call Assignments (Contacted / In Progress) */}
+          <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <ListTodo className="h-4 w-4 text-primary" />
+                <h2 className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">
+                  Lead Tasks & Call Assignments
+                </h2>
+              </div>
+              {canManageLead && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={lead.status === "in_progress" || lead.status === "contacted" ? "default" : "outline"}
+                  className="h-7 gap-1 px-2.5 text-xs"
+                  onClick={() => setLeadTaskDialogOpen(true)}
+                >
+                  <Plus className="h-3.5 w-3.5" /> Assign Task / Call
+                </Button>
+              )}
             </div>
+            {leadTasks.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                No call or follow-up tasks assigned yet. Use “Assign Task / Call” during Contacted or In Progress to assign a team member.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {leadTasks.map((t: any) => {
+                  const isDone = t.status === "completed";
+                  return (
+                    <div
+                      key={t.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-[9px] uppercase text-sky-400">
+                            {String(t.task_type || "general").replace("_", " ")}
+                          </span>
+                          <span className={cn("font-medium truncate", isDone && "line-through text-muted-foreground")}>
+                            {t.task_title}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">
+                          {t.profiles?.name || "Unassigned"} · Due{" "}
+                          {t.deadline ? new Date(t.deadline).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "—"}
+                        </p>
+                      </div>
+                      {canManageLead && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={isDone ? "outline" : "ghost"}
+                          className="h-7 gap-1 px-2 text-[11px]"
+                          onClick={async () => {
+                            const nextStatus = isDone ? "pending" : "completed";
+                            const { error } = await supabase
+                              .from("tasks")
+                              .update({
+                                status: nextStatus as any,
+                                completed_at: nextStatus === "completed" ? new Date().toISOString() : null,
+                              })
+                              .eq("id", t.id);
+                            if (error) {
+                              toast({ title: "Task update failed", description: error.message, variant: "destructive" });
+                              return;
+                            }
+                            queryClient.invalidateQueries({ queryKey: ["lead-tasks", id] });
+                            queryClient.invalidateQueries({ queryKey: ["tasks"] });
+                            toast({ title: nextStatus === "completed" ? "Task completed" : "Task reopened" });
+                          }}
+                        >
+                          <CheckCircle2 className={cn("h-3.5 w-3.5", isDone ? "text-success" : "text-muted-foreground")} />
+                          {isDone ? "Done" : "Complete"}
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Scraping & Sales Review Card */}
@@ -925,6 +1067,39 @@ const LeadDetailPage = () => {
               );
             })()}
 
+            {/* Stage Evidence & Documents Strip */}
+            {funnelEvidenceDocs.length > 0 && (
+              <div className="mb-5 rounded-xl border border-border/70 bg-muted/20 p-3">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">
+                    Stage Evidence & Uploaded Proof ({funnelEvidenceDocs.length})
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {funnelEvidenceDocs.map((doc) => (
+                    <button
+                      key={doc.id}
+                      type="button"
+                      onClick={() => openOrDownloadCrmDocument(doc).catch(() => toast({ title: "Could not open file", variant: "destructive" }))}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs hover:border-primary/50 hover:bg-primary/5"
+                    >
+                      {doc.category === "outreach_evidence" || doc.category === "response_evidence" ? (
+                        <ImagePlus className="h-3.5 w-3.5 text-sky-400" />
+                      ) : (
+                        <FileText className="h-3.5 w-3.5 text-primary" />
+                      )}
+                      <span className="font-mono text-[10px] uppercase text-muted-foreground">
+                        {getCategoryLabel(doc.category)}
+                      </span>
+                      <span className="max-w-[160px] truncate font-medium text-foreground">
+                        {doc.file_name}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Funnel Stage History */}
             <h3 className="mb-3 font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
               Funnel Stage History
@@ -1070,6 +1245,15 @@ const LeadDetailPage = () => {
         }}
         mode={evidenceMode || "outreach"}
         lead={lead}
+      />
+      <NewTaskDialog
+        open={leadTaskDialogOpen}
+        onOpenChange={setLeadTaskDialogOpen}
+        defaultDate={new Date()}
+        defaultEntityType="lead"
+        defaultLeadId={lead.id}
+        defaultLeadName={lead.company_name ? `${lead.name} (${lead.company_name})` : lead.name}
+        defaultTaskType="call"
       />
     </div>
   );
