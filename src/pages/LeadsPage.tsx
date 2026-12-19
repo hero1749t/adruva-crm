@@ -995,7 +995,7 @@ const LeadsPage = () => {
                 <Button
                   type="button"
                   size="sm"
-                  className="h-8 px-4 text-xs"
+                  className="h-8 bg-[#2563EB] px-4 text-xs text-white hover:bg-[#1D4ED8]"
                   onClick={() => {
                     setStatusFilter(draftStatus);
                     setPriorityFilter(draftPriority);

@@ -119,84 +119,88 @@ export const CommunicationLog = ({ entityType, entityId, linkedLeadId }: Communi
         Communication Log
       </h2>
 
-      {/* Add Form */}
-      <div className="mb-6 rounded-lg border border-border bg-muted/20 p-3">
-        {/* Type selector */}
-        <div className="mb-2 flex flex-wrap gap-2">
+      {/* Add Form — matching clean underline tab mockup */}
+      <div className="mb-5 space-y-3">
+        {/* Underline type tabs */}
+        <div className="flex flex-wrap gap-4 border-b border-border/80">
           {(Object.entries(typeConfig) as [CommType, typeof typeConfig[CommType]][]).map(([key, conf]) => {
-            const Icon = conf.icon;
+            const isActive = type === key;
             return (
               <button
                 key={key}
+                type="button"
                 onClick={() => setType(key)}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 font-mono text-[10px] font-medium uppercase tracking-wider transition-colors ${
-                  type === key
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                className={`relative pb-2 text-xs font-medium transition-colors ${
+                  isActive
+                    ? "text-white after:absolute after:bottom-0 after:left-0 after:right-0 after:h-[2px] after:bg-[#2563EB]"
+                    : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                <Icon className="h-3.5 w-3.5" />
                 {conf.label}
               </button>
             );
           })}
         </div>
 
-        {/* Direction + Duration row */}
-        <div className="mb-2 flex gap-2">
-          <Select value={direction} onValueChange={(v) => setDirection(v as "inbound" | "outbound")}>
-            <SelectTrigger className="h-8 w-[130px] border-border bg-background text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="outbound">
-                <span className="flex items-center gap-1.5"><ArrowUpRight className="h-3 w-3" /> Outbound</span>
-              </SelectItem>
-              <SelectItem value="inbound">
-                <span className="flex items-center gap-1.5"><ArrowDownLeft className="h-3 w-3" /> Inbound</span>
-              </SelectItem>
-            </SelectContent>
-          </Select>
+        {/* Direction + Duration + Subject side by side */}
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+          <div className={type === "call" || type === "meeting" ? "sm:col-span-3" : "sm:col-span-4"}>
+            <p className="mb-1 text-[10px] font-medium text-muted-foreground">Direction</p>
+            <Select value={direction} onValueChange={(v) => setDirection(v as "inbound" | "outbound")}>
+              <SelectTrigger className="h-9 border-border bg-muted/25 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="outbound">
+                  <span className="flex items-center gap-1.5"><ArrowUpRight className="h-3 w-3" /> Outbound</span>
+                </SelectItem>
+                <SelectItem value="inbound">
+                  <span className="flex items-center gap-1.5"><ArrowDownLeft className="h-3 w-3" /> Inbound</span>
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           {(type === "call" || type === "meeting") && (
-            <div className="flex items-center gap-1.5">
-              <Clock className="h-3.5 w-3.5 text-muted-foreground" />
+            <div className="sm:col-span-2">
+              <p className="mb-1 text-[10px] font-medium text-muted-foreground">Duration</p>
               <Input
                 type="number"
                 placeholder="min"
                 value={duration}
                 onChange={(e) => setDuration(e.target.value)}
-                className="h-8 w-[70px] border-border bg-background text-xs"
+                className="h-9 border-border bg-muted/25 text-xs"
               />
             </div>
           )}
+          <div className={type === "call" || type === "meeting" ? "sm:col-span-7" : "sm:col-span-8"}>
+            <p className="mb-1 text-[10px] font-medium text-muted-foreground">Subject</p>
+            <Input
+              placeholder={`e.g. Discovery ${typeConfig[type].label.toLowerCase()} with GM`}
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              className="h-9 border-border bg-muted/25 text-xs"
+            />
+          </div>
         </div>
-
-        {/* Subject */}
-        <Input
-          placeholder="Subject (optional)"
-          value={subject}
-          onChange={(e) => setSubject(e.target.value)}
-          className="mb-2 h-8 border-border bg-background text-sm"
-        />
 
         {/* Content */}
         <Textarea
-          placeholder={`Describe the ${typeConfig[type].label.toLowerCase()}...`}
+          placeholder={`Enter ${typeConfig[type].label.toLowerCase()} summary, key objections, and next steps...`}
           value={content}
           onChange={(e) => setContent(e.target.value)}
-          className="min-h-[60px] border-border bg-background text-sm"
+          className="min-h-[82px] border-border bg-muted/25 text-sm"
           maxLength={2000}
         />
-        <div className="mt-2 flex items-center justify-between">
+        <div className="flex items-center justify-between">
           <span className="font-mono text-[10px] text-muted-foreground">{content.length}/2000</span>
           <Button
             size="sm"
             onClick={() => addLog.mutate()}
             disabled={!content.trim() || addLog.isPending}
-            className="gap-1.5"
+            className="gap-1.5 bg-[#2563EB] text-white hover:bg-[#1D4ED8]"
           >
             {addLog.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-            Log
+            Log {typeConfig[type].label}
           </Button>
         </div>
       </div>

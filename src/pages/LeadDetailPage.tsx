@@ -558,7 +558,7 @@ const LeadDetailPage = () => {
           {lead.status === "accepted" && canManageLead && (
             <Button
               size="sm"
-              className="h-8 gap-1.5 bg-sky-600 text-xs text-white whitespace-nowrap hover:bg-sky-500"
+              className="h-8 gap-1.5 bg-[#2563EB] text-xs text-white whitespace-nowrap shadow-sm hover:bg-[#1D4ED8]"
               onClick={() => setEvidenceMode("outreach")}
             >
               <ImagePlus className="h-3.5 w-3.5" /> Upload Proof → Contacted
@@ -625,40 +625,40 @@ const LeadDetailPage = () => {
               <UserX className="h-3.5 w-3.5" /> Reject
             </Button>
           )}
-          {isOwner && (
-            <Button
-              variant="outline"
-              size="icon"
-              className="h-8 w-8 border-destructive/30 text-destructive hover:bg-destructive/10"
-              onClick={() => setDeleteDialogOpen(true)}
-              title="Delete lead"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </Button>
-          )}
         </div>
       </div>
 
-      {/* Horizontal Chevron Stage Stepper + History Drawer Trigger + Scorecard */}
+      {/* Horizontal Chevron Arrow Stage Stepper (exact mockup match) */}
       {(() => {
         const currentStep = getCurrentFunnelStepIndex(lead);
         const isExited = lead.status === "rejected" || lead.status === "lead_lost";
         return (
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card/80 p-2">
-            <div className="flex flex-1 min-w-0 items-center gap-1 overflow-x-auto">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-1 min-w-0 items-center overflow-x-auto py-0.5">
               {FUNNEL_STAGES.map((stage, idx) => {
                 const isCompleted = !isExited && idx < currentStep;
                 const isCurrent = !isExited && idx === currentStep;
+                const isFirst = idx === 0;
+                const isLast = idx === FUNNEL_STAGES.length - 1;
+                const clipPath = isFirst
+                  ? "polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%)"
+                  : isLast
+                    ? "polygon(0 0, 100% 0, 100% 100%, 0 100%, 12px 50%)"
+                    : "polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%, 12px 50%)";
                 return (
                   <div
                     key={stage.key}
+                    style={{ clipPath }}
                     className={cn(
-                      "flex flex-1 min-w-[92px] items-center justify-center gap-1 rounded-lg px-2.5 py-2 text-xs font-medium whitespace-nowrap transition-colors",
+                      "flex flex-1 min-w-[96px] items-center justify-center gap-1.5 py-2.5 text-xs font-medium whitespace-nowrap transition-colors",
+                      !isFirst && "-ml-2 pl-5 pr-4",
+                      isFirst && "rounded-l-lg pl-4 pr-5",
+                      isLast && "rounded-r-lg",
                       isCurrent
-                        ? "bg-primary text-primary-foreground shadow-sm"
+                        ? "bg-[#2563EB] text-white shadow-[0_0_16px_rgba(37,99,235,0.35)] font-semibold"
                         : isCompleted
-                          ? "bg-primary/15 text-primary border border-primary/25"
-                          : "bg-muted/30 text-muted-foreground"
+                          ? "bg-[#172554]/80 text-[#60A5FA]"
+                          : "bg-[#181C23] text-slate-400"
                     )}
                   >
                     <span>{stage.label}</span>
@@ -672,13 +672,13 @@ const LeadDetailPage = () => {
                 type="button"
                 variant="outline"
                 size="sm"
-                className="h-8 gap-1.5 px-2.5 text-xs whitespace-nowrap"
+                className="h-9 gap-1.5 rounded-lg border-[#262B36] bg-[#14181F] px-3 text-xs whitespace-nowrap text-slate-200 hover:bg-[#1C2129]"
                 onClick={() => setHistoryOpen(true)}
               >
                 <History className="h-3.5 w-3.5" />
                 History
               </Button>
-              <span className="rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 font-mono text-[11px] font-medium whitespace-nowrap text-foreground">
+              <span className="rounded-lg border border-[#262B36] bg-[#14181F] px-3 py-2 font-mono text-[11px] font-medium whitespace-nowrap text-slate-200">
                 Scorecard: {lead.scorecard_total ?? 0}/21
               </span>
             </div>
@@ -882,40 +882,47 @@ const LeadDetailPage = () => {
               </div>
             </div>
 
-            {/* Prominent SLA Timer Box */}
+            {/* Prominent SLA Timer Ring Card (exact mockup match) */}
             {(() => {
               const timer = computeLeadStageTimer(lead);
               if (!timer) return null;
               const isOverdue = timer.tone === "overdue";
               const isWarning = timer.tone === "warning";
+              const strokeColor = isOverdue ? "#EF4444" : isWarning ? "#F59E0B" : "#F59E0B";
+              const circumference = 2 * Math.PI * 18;
+              const progress = isOverdue ? 1 : 0.72;
+              const dashOffset = circumference * (1 - progress);
               return (
                 <div
                   className={cn(
-                    "flex items-center gap-3 rounded-xl border p-3.5",
+                    "flex items-center gap-3.5 rounded-xl border p-3.5",
                     isOverdue
                       ? "border-destructive/40 bg-destructive/10 text-destructive"
-                      : isWarning
-                        ? "border-amber-500/40 bg-amber-500/10 text-amber-400"
-                        : "border-emerald-500/35 bg-emerald-500/10 text-emerald-400"
+                      : "border-[#F59E0B]/35 bg-[#1B1712] text-[#FBBF24]"
                   )}
                 >
-                  <div
-                    className={cn(
-                      "flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2",
-                      isOverdue
-                        ? "border-destructive/60"
-                        : isWarning
-                          ? "border-amber-500/60"
-                          : "border-emerald-500/60"
-                    )}
-                  >
-                    <Clock className="h-4 w-4" />
+                  <div className="relative flex h-11 w-11 shrink-0 items-center justify-center">
+                    <svg className="h-11 w-11 -rotate-90" viewBox="0 0 44 44">
+                      <circle cx="22" cy="22" r="18" fill="none" stroke="rgba(245,158,11,0.18)" strokeWidth="3.5" />
+                      <circle
+                        cx="22"
+                        cy="22"
+                        r="18"
+                        fill="none"
+                        stroke={strokeColor}
+                        strokeWidth="3.5"
+                        strokeLinecap="round"
+                        strokeDasharray={circumference}
+                        strokeDashoffset={dashOffset}
+                      />
+                    </svg>
+                    <Clock className="absolute h-4 w-4" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="font-display text-lg font-bold leading-tight">
+                    <p className="font-display text-lg font-bold leading-tight tracking-tight text-white">
                       {timer.label}
                     </p>
-                    <p className="mt-0.5 truncate text-[11px] opacity-85">
+                    <p className="mt-0.5 truncate text-[11px] text-[#FBBF24]/90">
                       {timer.tooltip}
                     </p>
                   </div>
@@ -948,10 +955,10 @@ const LeadDetailPage = () => {
                       {score} / 21 pts
                     </span>
                   </button>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#262B36]">
                     <div
-                      className="h-full rounded-full bg-primary transition-all"
-                      style={{ width: `${pct}%` }}
+                      className="h-full rounded-full bg-[#2563EB] transition-all"
+                      style={{ width: `${Math.max(pct, score > 0 ? 12 : 0)}%` }}
                     />
                   </div>
                   {!qualAccess.unlocked && qualAccess.reason && (
