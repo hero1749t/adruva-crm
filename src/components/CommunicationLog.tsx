@@ -6,7 +6,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { useToast } from "@/hooks/use-toast";
 import {
   Phone, Mail, MessageSquare, Calendar, StickyNote,
-  Send, Loader2, ArrowDownLeft, ArrowUpRight, Clock, Trash2,
+  Send, Loader2, ArrowDownLeft, ArrowUpRight, History, Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,9 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
+import {
+  Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
+} from "@/components/ui/sheet";
 
 const typeConfig = {
   call: { icon: Phone, label: "Call", color: "bg-success/20 text-success" },
@@ -44,6 +47,7 @@ export const CommunicationLog = ({ entityType, entityId, linkedLeadId }: Communi
   const [subject, setSubject] = useState("");
   const [content, setContent] = useState("");
   const [duration, setDuration] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const queryKey = ["communication-logs", entityType, entityId, linkedLeadId || null];
 
@@ -114,13 +118,25 @@ export const CommunicationLog = ({ entityType, entityId, linkedLeadId }: Communi
   });
 
   return (
-    <div className="rounded-xl border border-border bg-card p-4">
-      <h2 className="mb-4 font-mono text-[10px] font-medium uppercase tracking-widest text-primary">
-        Communication Log
-      </h2>
+    <div className="rounded-xl border border-border bg-card p-3.5">
+      <div className="mb-2.5 flex items-center justify-between gap-2">
+        <h2 className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">
+          Communication Log
+        </h2>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-7 gap-1.5 rounded-lg px-2.5 text-[11px] whitespace-nowrap"
+          onClick={() => setHistoryOpen(true)}
+        >
+          <History className="h-3.5 w-3.5 text-primary" />
+          Log History{logs.length > 0 ? ` (${logs.length})` : ""}
+        </Button>
+      </div>
 
-      {/* Add Form — matching clean underline tab mockup */}
-      <div className="mb-5 space-y-3">
+      {/* Compact Add Form — matching clean underline tab mockup */}
+      <div className="space-y-2.5">
         {/* Underline type tabs */}
         <div className="flex flex-wrap gap-4 border-b border-border/80">
           {(Object.entries(typeConfig) as [CommType, typeof typeConfig[CommType]][]).map(([key, conf]) => {
@@ -130,7 +146,7 @@ export const CommunicationLog = ({ entityType, entityId, linkedLeadId }: Communi
                 key={key}
                 type="button"
                 onClick={() => setType(key)}
-                className={`relative pb-2 text-xs font-medium transition-colors ${
+                className={`relative pb-1.5 text-xs font-medium transition-colors ${
                   isActive
                     ? "text-foreground after:absolute after:bottom-0 after:left-0 after:right-0 after:h-[2px] after:bg-[#2563EB]"
                     : "text-muted-foreground hover:text-foreground"
@@ -143,11 +159,11 @@ export const CommunicationLog = ({ entityType, entityId, linkedLeadId }: Communi
         </div>
 
         {/* Direction + Duration + Subject side by side */}
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
           <div className={type === "call" || type === "meeting" ? "sm:col-span-3" : "sm:col-span-4"}>
             <p className="mb-1 text-[10px] font-medium text-muted-foreground">Direction</p>
             <Select value={direction} onValueChange={(v) => setDirection(v as "inbound" | "outbound")}>
-              <SelectTrigger className="h-9 border-border bg-muted/25 text-xs">
+              <SelectTrigger className="h-8 border-border bg-muted/25 text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -168,7 +184,7 @@ export const CommunicationLog = ({ entityType, entityId, linkedLeadId }: Communi
                 placeholder="min"
                 value={duration}
                 onChange={(e) => setDuration(e.target.value)}
-                className="h-9 border-border bg-muted/25 text-xs"
+                className="h-8 border-border bg-muted/25 text-xs"
               />
             </div>
           )}
@@ -178,7 +194,7 @@ export const CommunicationLog = ({ entityType, entityId, linkedLeadId }: Communi
               placeholder={`e.g. Discovery ${typeConfig[type].label.toLowerCase()} with GM`}
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
-              className="h-9 border-border bg-muted/25 text-xs"
+              className="h-8 border-border bg-muted/25 text-xs"
             />
           </div>
         </div>
@@ -188,7 +204,7 @@ export const CommunicationLog = ({ entityType, entityId, linkedLeadId }: Communi
           placeholder={`Enter ${typeConfig[type].label.toLowerCase()} summary, key objections, and next steps...`}
           value={content}
           onChange={(e) => setContent(e.target.value)}
-          className="min-h-[82px] border-border bg-muted/25 text-sm"
+          className="min-h-[60px] border-border bg-muted/25 text-xs"
           maxLength={2000}
         />
         <div className="flex items-center justify-between">
@@ -197,7 +213,7 @@ export const CommunicationLog = ({ entityType, entityId, linkedLeadId }: Communi
             size="sm"
             onClick={() => addLog.mutate()}
             disabled={!content.trim() || addLog.isPending}
-            className="gap-1.5 bg-[#2563EB] text-white hover:bg-[#1D4ED8]"
+            className="h-8 gap-1.5 bg-[#2563EB] text-xs text-white hover:bg-[#1D4ED8]"
           >
             {addLog.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
             Log {typeConfig[type].label}
@@ -205,73 +221,89 @@ export const CommunicationLog = ({ entityType, entityId, linkedLeadId }: Communi
         </div>
       </div>
 
-      {/* Timeline */}
-      {isLoading ? (
-        <div className="flex justify-center py-8">
-          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-        </div>
-      ) : logs.length === 0 ? (
-        <p className="py-8 text-center text-sm text-muted-foreground">
-          No communications logged yet.
-        </p>
-      ) : (
-        <div className="space-y-0">
-          {logs.map((log: any, idx: number) => {
-            const conf = typeConfig[log.type as CommType] || typeConfig.note;
-            const Icon = conf.icon;
-            const authorName = log.profiles?.name || "System";
-            const isLast = idx === logs.length - 1;
-            return (
-              <div key={log.id} className="group relative flex gap-3 pb-4">
-                {!isLast && (
-                  <div className="absolute left-[15px] top-8 h-[calc(100%-16px)] w-px bg-border" />
-                )}
-                <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border ${conf.color}`}>
-                  <Icon className="h-3.5 w-3.5" />
-                </div>
-                <div className="min-w-0 flex-1 pt-0.5">
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-sm font-medium text-foreground">{authorName}</span>
-                    <span className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-medium uppercase tracking-wider ${conf.color}`}>
-                      {conf.label}
-                    </span>
-                    <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">
-                      {log.direction === "inbound" ? "↙ IN" : "↗ OUT"}
-                    </span>
-                    {entityType === "client" && log.entity_type === "lead" && (
-                      <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[9px] text-primary">
-                        From Lead
-                      </span>
+      {/* Log History Slide-Over Drawer */}
+      <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
+        <SheetContent side="right" className="w-full sm:max-w-lg overflow-y-auto">
+          <SheetHeader className="mb-4">
+            <SheetTitle className="flex items-center gap-2 font-display text-base">
+              <History className="h-4 w-4 text-primary" />
+              Communication Log History ({logs.length})
+            </SheetTitle>
+            <SheetDescription className="text-xs">
+              Complete timeline of logged calls, emails, WhatsApp messages, meetings, and notes.
+            </SheetDescription>
+          </SheetHeader>
+
+          {isLoading ? (
+            <div className="flex justify-center py-10">
+              <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+            </div>
+          ) : logs.length === 0 ? (
+            <p className="py-10 text-center text-sm text-muted-foreground">
+              No communications logged yet.
+            </p>
+          ) : (
+            <div className="space-y-0">
+              {logs.map((log: any, idx: number) => {
+                const conf = typeConfig[log.type as CommType] || typeConfig.note;
+                const Icon = conf.icon;
+                const authorName = log.profiles?.name || "System";
+                const isLast = idx === logs.length - 1;
+                return (
+                  <div key={log.id} className="group relative flex gap-3 pb-4">
+                    {!isLast && (
+                      <div className="absolute left-[15px] top-8 h-[calc(100%-16px)] w-px bg-border" />
                     )}
-                    {log.duration_minutes && (
-                      <span className="font-mono text-[9px] text-muted-foreground">{log.duration_minutes}m</span>
-                    )}
-                    <span className="ml-auto text-xs text-muted-foreground">
-                      {log.created_at
-                        ? new Date(log.created_at).toLocaleString("en-IN", {
-                            day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
-                          })
-                        : ""}
-                    </span>
-                    {isOwnerOrAdmin && (
-                      <button
-                        onClick={() => deleteLog.mutate(log.id)}
-                        className="opacity-0 transition-opacity group-hover:opacity-100"
-                      >
-                        <Trash2 className="h-3 w-3 text-muted-foreground hover:text-destructive" />
-                      </button>
-                    )}
+                    <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border ${conf.color}`}>
+                      <Icon className="h-3.5 w-3.5" />
+                    </div>
+                    <div className="min-w-0 flex-1 pt-0.5">
+                      <div className="flex flex-wrap items-baseline gap-1.5">
+                        <span className="text-sm font-medium text-foreground">{authorName}</span>
+                        <span className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-medium uppercase tracking-wider ${conf.color}`}>
+                          {conf.label}
+                        </span>
+                        <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground">
+                          {log.direction === "inbound" ? "↙ IN" : "↗ OUT"}
+                        </span>
+                        {entityType === "client" && log.entity_type === "lead" && (
+                          <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[9px] text-primary">
+                            From Lead
+                          </span>
+                        )}
+                        {log.duration_minutes && (
+                          <span className="font-mono text-[9px] text-muted-foreground">{log.duration_minutes}m</span>
+                        )}
+                        <span className="ml-auto text-[11px] text-muted-foreground">
+                          {log.created_at
+                            ? new Date(log.created_at).toLocaleString("en-IN", {
+                                day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+                              })
+                            : ""}
+                        </span>
+                        {isOwnerOrAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => deleteLog.mutate(log.id)}
+                            className="opacity-0 transition-opacity group-hover:opacity-100"
+                            title="Delete log"
+                          >
+                            <Trash2 className="h-3 w-3 text-muted-foreground hover:text-destructive" />
+                          </button>
+                        )}
+                      </div>
+                      {log.subject && (
+                        <p className="mt-0.5 text-xs font-medium text-foreground/75">{log.subject}</p>
+                      )}
+                      <p className="mt-1 whitespace-pre-wrap text-sm text-foreground/85">{log.content}</p>
+                    </div>
                   </div>
-                  {log.subject && (
-                    <p className="mt-0.5 text-xs font-medium text-foreground/70">{log.subject}</p>
-                  )}
-                  <p className="mt-1 text-sm text-foreground/80">{log.content}</p>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+                );
+              })}
+            </div>
+          )}
+        </SheetContent>
+      </Sheet>
     </div>
   );
 };

@@ -516,33 +516,23 @@ const LeadDetailPage = () => {
             <h1 className="truncate font-display text-xl font-bold tracking-tight text-foreground sm:text-2xl">
               {lead.name}
             </h1>
-            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              {lead.company_name && <span className="truncate">{lead.company_name}</span>}
-              {lead.priority_tier && (
-                <span className={cn("rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-semibold", priorityConf?.color || "border-border bg-muted text-muted-foreground")}>
-                  {lead.priority_tier}
-                </span>
-              )}
-              <span className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-medium whitespace-nowrap ${statusConf.color}`}>
-                {statusConf.label}
-              </span>
-              {lead.sub_status && lead.sub_status !== "none" && (
-                <span className={cn("rounded-md border px-2 py-0.5 font-mono text-[10px] font-medium whitespace-nowrap", getLeadSubStatusConfig(lead.sub_status).color)}>
-                  {getLeadSubStatusConfig(lead.sub_status).label}
-                </span>
-              )}
-            </div>
+            {lead.company_name && (
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                {lead.company_name}
+              </p>
+            )}
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {lead.website_url && (
-            <Button asChild variant="outline" size="sm" className="h-8 gap-1.5 text-xs whitespace-nowrap">
-              <a href={formatExternalHref(lead.website_url)} target="_blank" rel="noopener noreferrer">
-                <Globe className="h-3.5 w-3.5" />
-                Visit Website
-                <ExternalLink className="h-3 w-3" />
-              </a>
+          {canManageLead && (lead.status === "contacted" || lead.status === "in_progress") && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 text-xs whitespace-nowrap"
+              onClick={() => setLeadTaskDialogOpen(true)}
+            >
+              <Plus className="h-3.5 w-3.5 text-primary" /> Create Task
             </Button>
           )}
           {lead.status === "new_lead" && canUserAcceptOrRejectNewLead(lead, profile?.id).allowed && (
@@ -609,14 +599,14 @@ const LeadDetailPage = () => {
               </Button>
             ) : null
           )}
-          {canManageLead && lead.status !== "rejected" && (
+          {canManageLead && lead.status === "new_lead" && (
             <Button
               variant="outline"
               size="sm"
               className="h-8 gap-1.5 border-red-500/40 bg-red-500/10 text-xs whitespace-nowrap text-red-500 hover:bg-red-500/20 hover:text-red-400"
-              disabled={lead.status === "new_lead" && !canUserAcceptOrRejectNewLead(lead, profile?.id).allowed}
+              disabled={!canUserAcceptOrRejectNewLead(lead, profile?.id).allowed}
               title={
-                lead.status === "new_lead" && !canUserAcceptOrRejectNewLead(lead, profile?.id).allowed
+                !canUserAcceptOrRejectNewLead(lead, profile?.id).allowed
                   ? canUserAcceptOrRejectNewLead(lead, profile?.id).reason
                   : undefined
               }
@@ -657,7 +647,7 @@ const LeadDetailPage = () => {
                       isCurrent
                         ? "bg-[#2563EB] text-white shadow-[0_0_16px_rgba(37,99,235,0.3)] font-semibold"
                         : isCompleted
-                          ? "bg-blue-100 text-blue-700 dark:bg-[#172554]/80 dark:text-[#60A5FA]"
+                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-600/30 dark:text-emerald-200"
                           : "bg-muted text-muted-foreground dark:bg-[#181C23] dark:text-slate-400"
                     )}
                   >
@@ -678,9 +668,45 @@ const LeadDetailPage = () => {
                 <History className="h-3.5 w-3.5" />
                 History
               </Button>
-              <span className="rounded-lg border border-border bg-card px-3 py-2 font-mono text-[11px] font-medium whitespace-nowrap text-foreground">
-                Scorecard: {lead.scorecard_total ?? 0}/21
-              </span>
+              {(() => {
+                const score = lead.scorecard_total ?? 0;
+                const pct = Math.min(100, Math.round((score / 21) * 100));
+                const passedThreshold = score >= 12;
+                const qualAccess = canAccessLeadQualification(lead.status);
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (canManageLead && qualAccess.unlocked) {
+                        setQualDialogMode("meeting");
+                      } else {
+                        document.getElementById("scorecard-section")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                      }
+                    }}
+                    title={qualAccess.unlocked ? "Open 5-Gate & 21-Pt Scorecard" : qualAccess.reason || "View 5-Gate & 21-Pt Scorecard"}
+                    className={cn(
+                      "relative h-9 overflow-hidden rounded-lg border bg-card px-3 font-mono text-[11px] font-semibold whitespace-nowrap transition-colors hover:brightness-110",
+                      passedThreshold
+                        ? "border-emerald-500/50 text-emerald-700 dark:text-emerald-200"
+                        : score > 0
+                          ? "border-amber-500/45 text-amber-700 dark:text-amber-300"
+                          : "border-border text-foreground"
+                    )}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "pointer-events-none absolute inset-y-0 left-0 transition-all duration-300",
+                        passedThreshold ? "bg-emerald-500/30" : "bg-amber-500/25"
+                      )}
+                      style={{ width: `${pct}%` }}
+                    />
+                    <span className="relative z-10">
+                      Scorecard: {score}/21
+                    </span>
+                  </button>
+                );
+              })()}
             </div>
           </div>
         );
@@ -967,8 +993,12 @@ const LeadDetailPage = () => {
               const qualAccess = canAccessLeadQualification(lead.status);
               const score = lead.scorecard_total ?? 0;
               const pct = Math.min(100, Math.round((score / 21) * 100));
+              const passedThreshold = score >= 12;
               return (
-                <div className="space-y-2 rounded-lg border border-border/70 bg-muted/20 p-3">
+                <div
+                  id="scorecard-section"
+                  className="space-y-2 rounded-lg border border-border/70 bg-muted/20 p-3"
+                >
                   <button
                     type="button"
                     disabled={!qualAccess.unlocked}
@@ -983,13 +1013,25 @@ const LeadDetailPage = () => {
                       )}
                       5-Gate & 21-Pt Qualification
                     </span>
-                    <span className="font-mono text-[11px] text-muted-foreground">
+                    <span
+                      className={cn(
+                        "font-mono text-[11px] font-semibold",
+                        passedThreshold
+                          ? "text-emerald-600 dark:text-emerald-400"
+                          : score > 0
+                            ? "text-amber-600 dark:text-amber-400"
+                            : "text-muted-foreground"
+                      )}
+                    >
                       {score} / 21 pts
                     </span>
                   </button>
                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted dark:bg-[#262B36]">
                     <div
-                      className="h-full rounded-full bg-[#2563EB] transition-all"
+                      className={cn(
+                        "h-full rounded-full transition-all duration-300",
+                        passedThreshold ? "bg-emerald-500" : "bg-amber-500"
+                      )}
                       style={{ width: `${Math.max(pct, score > 0 ? 12 : 0)}%` }}
                     />
                   </div>
@@ -1010,10 +1052,10 @@ const LeadDetailPage = () => {
                 <div className="flex items-center gap-1.5">
                   <ListTodo className="h-3.5 w-3.5 text-primary" />
                   <h2 className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">
-                    Lead Tasks & Calls {leadTasks.length > 0 ? `(${leadTasks.length})` : ""}
+                    Follow-ups & Calls {leadTasks.length > 0 ? `(${leadTasks.length})` : ""}
                   </h2>
                 </div>
-                {canManageLead && (
+                {canManageLead && (lead.status === "contacted" || lead.status === "in_progress") && (
                   <Button
                     type="button"
                     size="sm"
@@ -1021,7 +1063,7 @@ const LeadDetailPage = () => {
                     className="h-7 gap-1 px-2.5 text-xs whitespace-nowrap"
                     onClick={() => setLeadTaskDialogOpen(true)}
                   >
-                    <Plus className="h-3.5 w-3.5" /> Assign Task
+                    <Plus className="h-3.5 w-3.5" /> Create Task
                   </Button>
                 )}
               </div>

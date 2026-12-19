@@ -1,16 +1,13 @@
-import { useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Download,
-  ExternalLink,
   Eye,
   FileText,
   FolderOpen,
   HardDrive,
   Loader2,
   Search,
-  Trash2,
+  Undo2,
   Upload,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
@@ -25,7 +22,7 @@ import {
   deleteCrmDocument,
   formatFileSize,
   getCategoryLabel,
-  openOrDownloadCrmDocument,
+  resolveDocumentViewUrl,
   uploadCrmDocument,
   type CrmDocumentRow,
   type DocumentCategory,
@@ -34,6 +31,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -109,7 +112,6 @@ export function EntityDocuments({
   const { profile } = useAuth();
   const { toast } = useToast();
   const { data: driveStatus } = useDriveStatus();
-  const isOwner = profile?.role === "owner";
 
   const [selectedCategory, setSelectedCategory] = useState<DocumentCategory>(() =>
     defaultCategoryForEntity(entityType)
@@ -118,6 +120,35 @@ export function EntityDocuments({
   const [filterCategory, setFilterCategory] = useState<string>("all");
   const [dragOver, setDragOver] = useState(false);
   const [openingId, setOpeningId] = useState<string | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<{
+    fileName: string;
+    url: string;
+    mimeType: string;
+    isObjectUrl: boolean;
+  } | null>(null);
+  const [undoState, setUndoState] = useState<{
+    docs: CrmDocumentRow[];
+    secondsLeft: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!undoState) return;
+    if (undoState.secondsLeft <= 0) {
+      setUndoState(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setUndoState((prev) => (prev ? { ...prev, secondsLeft: prev.secondsLeft - 1 } : null));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [undoState]);
+
+  const closePreview = () => {
+    if (previewDoc?.isObjectUrl) {
+      URL.revokeObjectURL(previewDoc.url);
+    }
+    setPreviewDoc(null);
+  };
 
   const effectiveLeadId = leadId || (entityType === "lead" || entityType === "meeting" ? entityId : null);
   const effectiveClientId = clientId || (entityType === "client" ? entityId : null);
@@ -215,7 +246,7 @@ export function EntityDocuments({
   const uploadMutation = useMutation({
     mutationFn: async (files: File[]) => {
       if (files.length === 0) throw new Error("No files selected");
-      const uploadedNames: string[] = [];
+      const uploadedDocs: CrmDocumentRow[] = [];
       let driveCount = 0;
 
       for (const file of files) {
@@ -235,7 +266,7 @@ export function EntityDocuments({
           uploadedBy: profile?.id || null,
           driveStatus,
         });
-        uploadedNames.push(doc.file_name);
+        uploadedDocs.push(doc);
         if (doc.storage_provider === "google_drive") driveCount += 1;
       }
 
@@ -246,24 +277,25 @@ export function EntityDocuments({
         metadata: {
           name: entityName,
           category: selectedCategory,
-          files: uploadedNames,
+          files: uploadedDocs.map((d) => d.file_name),
           storage: driveCount > 0 ? "google_drive" : "fallback",
         },
       });
 
-      return { count: uploadedNames.length, driveCount, folderPath: destinationPreview.folderPath };
+      return { uploadedDocs, driveCount, folderPath: destinationPreview.folderPath };
     },
-    onSuccess: ({ count, driveCount, folderPath }) => {
+    onSuccess: ({ uploadedDocs, driveCount, folderPath }) => {
       queryClient.invalidateQueries({ queryKey: ["crm-documents"] });
       queryClient.invalidateQueries({ queryKey: ["crm-documents-hub"] });
       queryClient.invalidateQueries({ queryKey: ["lead-attachments"] });
       queryClient.invalidateQueries({ queryKey: ["lead-attachments-counts"] });
+      setUndoState({ docs: uploadedDocs, secondsLeft: 5 });
       toast({
-        title: `${count} document${count > 1 ? "s" : ""} uploaded`,
+        title: `${uploadedDocs.length} document${uploadedDocs.length > 1 ? "s" : ""} uploaded`,
         description:
           driveCount > 0
-            ? `Saved in Google Drive → ${folderPath}`
-            : "Attached cleanly to CRM storage.",
+            ? `Saved in Google Drive → ${folderPath}. Undo available for 5s.`
+            : "Attached to CRM storage. Undo available for 5s.",
       });
     },
     onError: (err: Error) => {
@@ -271,35 +303,41 @@ export function EntityDocuments({
     },
   });
 
-  const deleteMutation = useMutation({
-    mutationFn: async (doc: UnifiedDocumentItem) => {
-      await deleteCrmDocument(doc);
+  const undoMutation = useMutation({
+    mutationFn: async (docsToUndo: CrmDocumentRow[]) => {
+      for (const doc of docsToUndo) {
+        await deleteCrmDocument(doc);
+      }
       logActivity({
         entity: entityType === "meeting" ? "lead" : entityType,
         entityId,
-        action: "document_deleted",
-        metadata: { name: entityName, file: doc.file_name },
+        action: "document_upload_undone",
+        metadata: { name: entityName, files: docsToUndo.map((d) => d.file_name) },
       });
     },
     onSuccess: () => {
+      setUndoState(null);
       queryClient.invalidateQueries({ queryKey: ["crm-documents"] });
       queryClient.invalidateQueries({ queryKey: ["crm-documents-hub"] });
       queryClient.invalidateQueries({ queryKey: ["lead-attachments"] });
       queryClient.invalidateQueries({ queryKey: ["lead-attachments-counts"] });
-      toast({ title: "Document removed" });
+      toast({ title: "Upload undone" });
     },
     onError: (err: Error) => {
-      toast({ title: "Delete failed", description: err.message, variant: "destructive" });
+      toast({ title: "Could not undo upload", description: err.message, variant: "destructive" });
     },
   });
 
-  const handleOpen = async (
-    doc: UnifiedDocumentItem,
-    options: { download?: boolean; openInDrive?: boolean }
-  ) => {
+  const handleView = async (doc: UnifiedDocumentItem) => {
     setOpeningId(doc.id);
     try {
-      await openOrDownloadCrmDocument(doc, options);
+      const resolved = await resolveDocumentViewUrl(doc);
+      setPreviewDoc({
+        fileName: doc.file_name,
+        url: resolved.url,
+        mimeType: resolved.mimeType,
+        isObjectUrl: resolved.isObjectUrl,
+      });
     } catch (err: any) {
       toast({ title: "Could not open document", description: err.message, variant: "destructive" });
     } finally {
@@ -327,20 +365,38 @@ export function EntityDocuments({
           </h3>
         </div>
         <div className="flex items-center gap-2">
-          {driveStatus.connected ? (
+          {driveStatus.connected && (
             <Badge className="h-5 gap-1 bg-emerald-500/15 text-emerald-500 border border-emerald-500/25 text-[10px] hover:bg-emerald-500/15">
               <HardDrive className="h-3 w-3" /> Google Drive
             </Badge>
-          ) : isOwner ? (
-            <Link
-              to="/integrations"
-              className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary hover:bg-primary/15"
-            >
-              <HardDrive className="h-3 w-3" /> Connect Google Drive
-            </Link>
-          ) : null}
+          )}
         </div>
       </div>
+
+      {/* 5-second Undo bar immediately after upload */}
+      {undoState && undoState.secondsLeft > 0 && (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
+          <span className="truncate text-amber-700 dark:text-amber-300">
+            Uploaded {undoState.docs.length} file{undoState.docs.length > 1 ? "s" : ""}. Undo available for{" "}
+            <span className="font-mono font-semibold">{undoState.secondsLeft}s</span>.
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 shrink-0 gap-1 border-amber-500/50 bg-background px-2.5 text-[11px] text-amber-700 hover:bg-amber-500/15 dark:text-amber-300"
+            disabled={undoMutation.isPending}
+            onClick={() => undoMutation.mutate(undoState.docs)}
+          >
+            {undoMutation.isPending ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              <Undo2 className="h-3 w-3" />
+            )}
+            Undo ({undoState.secondsLeft}s)
+          </Button>
+        </div>
+      )}
 
       {/* Upload Controls + Category + Destination Preview */}
       {canEdit && (
@@ -483,64 +539,65 @@ export function EntityDocuments({
                   </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-0.5">
-                  {doc.drive_web_view_link && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 text-emerald-500 hover:text-emerald-400"
-                      title="Open in Google Drive"
-                      onClick={() => handleOpen(doc, { openInDrive: true })}
-                    >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                    </Button>
-                  )}
+                <div className="flex shrink-0 items-center gap-1">
                   <Button
                     type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="h-7 w-7 text-muted-foreground hover:text-primary"
-                    title="Preview Document"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 gap-1 px-2.5 text-[11px] text-foreground hover:border-primary/50 hover:text-primary"
+                    title="View Document (Read-only)"
                     disabled={openingId === doc.id}
-                    onClick={() => handleOpen(doc, { download: false })}
+                    onClick={() => handleView(doc)}
                   >
                     {openingId === doc.id ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      <Loader2 className="h-3 w-3 animate-spin" />
                     ) : (
-                      <Eye className="h-3.5 w-3.5" />
+                      <Eye className="h-3 w-3" />
                     )}
+                    View
                   </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="h-7 w-7 text-muted-foreground hover:text-foreground"
-                    title="Download Document"
-                    disabled={openingId === doc.id}
-                    onClick={() => handleOpen(doc, { download: true })}
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                  </Button>
-                  {canEdit && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 text-muted-foreground hover:text-destructive"
-                      title="Delete Document"
-                      disabled={deleteMutation.isPending}
-                      onClick={() => deleteMutation.mutate(doc)}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  )}
                 </div>
               </div>
             );
           })
         )}
       </div>
+
+      {/* In-App View-Only Document Preview Modal (no download button) */}
+      <Dialog open={!!previewDoc} onOpenChange={(open) => { if (!open) closePreview(); }}>
+        <DialogContent className="max-w-4xl w-[95vw] h-[85vh] flex flex-col p-0 overflow-hidden">
+          <DialogHeader className="border-b border-border px-4 py-3 pr-10">
+            <DialogTitle className="flex items-center gap-2 truncate text-sm font-medium">
+              <FileText className="h-4 w-4 shrink-0 text-primary" />
+              <span className="truncate">{previewDoc?.fileName}</span>
+              <span className="ml-2 shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                View Only
+              </span>
+            </DialogTitle>
+          </DialogHeader>
+          <div className="flex-1 min-h-0 bg-muted/30 flex items-center justify-center overflow-auto">
+            {previewDoc && previewDoc.mimeType.startsWith("image/") ? (
+              <img
+                src={previewDoc.url}
+                alt={previewDoc.fileName}
+                draggable={false}
+                onContextMenu={(e) => e.preventDefault()}
+                className="max-h-full max-w-full object-contain select-none p-3"
+              />
+            ) : previewDoc ? (
+              <iframe
+                src={
+                  previewDoc.mimeType === "application/pdf" || /\.pdf$/i.test(previewDoc.fileName)
+                    ? `${previewDoc.url}#toolbar=0&navpanes=0`
+                    : previewDoc.url
+                }
+                title={previewDoc.fileName}
+                className="h-full w-full border-0 bg-white"
+              />
+            ) : null}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

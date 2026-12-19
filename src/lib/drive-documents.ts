@@ -484,6 +484,74 @@ export async function deleteCrmDocument(doc: {
   if (error) throw error;
 }
 
+export async function resolveDocumentViewUrl(doc: {
+  file_name: string;
+  mime_type?: string | null;
+  storage_provider: string;
+  storage_path: string;
+  drive_file_id?: string | null;
+  drive_web_view_link?: string | null;
+}): Promise<{ url: string; mimeType: string; isObjectUrl: boolean }> {
+  const inferredMime =
+    doc.mime_type ||
+    (/\.pdf$/i.test(doc.file_name)
+      ? "application/pdf"
+      : /\.(png|jpe?g|webp|gif)$/i.test(doc.file_name)
+        ? `image/${doc.file_name.split(".").pop()?.toLowerCase().replace("jpg", "jpeg")}`
+        : "application/octet-stream");
+
+  if (doc.storage_provider === "google_drive" || doc.storage_path.startsWith("gdrive:")) {
+    const token = await getAccessToken();
+    if (!token) throw new Error("Please sign in again to view Drive files.");
+    const fileId = doc.drive_file_id || doc.storage_path.replace(/^gdrive:/, "");
+    const resp = await fetch(
+      `/api/drive/file?fileId=${encodeURIComponent(fileId)}&download=0&name=${encodeURIComponent(doc.file_name)}`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (!resp.ok) {
+      const err = await resp.json().catch(() => ({}));
+      throw new Error(err?.error || "Failed to load file from Google Drive");
+    }
+    const rawBlob = await resp.blob();
+    const typedBlob = rawBlob.type ? rawBlob : new Blob([rawBlob], { type: inferredMime });
+    return {
+      url: URL.createObjectURL(typedBlob),
+      mimeType: typedBlob.type || inferredMime,
+      isObjectUrl: true,
+    };
+  }
+
+  if (doc.storage_provider === "r2" || doc.storage_path.startsWith("r2:")) {
+    const token = await getAccessToken();
+    if (!token) throw new Error("Please sign in again to view files.");
+    const resp = await fetch(
+      `/api/files/view?path=${encodeURIComponent(doc.storage_path)}&download=0&name=${encodeURIComponent(doc.file_name)}`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (!resp.ok) throw new Error("Failed to fetch file from R2");
+    const rawBlob = await resp.blob();
+    const typedBlob = rawBlob.type ? rawBlob : new Blob([rawBlob], { type: inferredMime });
+    return {
+      url: URL.createObjectURL(typedBlob),
+      mimeType: typedBlob.type || inferredMime,
+      isObjectUrl: true,
+    };
+  }
+
+  const colonIdx = doc.storage_path.indexOf(":");
+  const bucket = colonIdx > 0 ? doc.storage_path.slice(0, colonIdx) : "lead-pdfs";
+  const objectPath = colonIdx > 0 ? doc.storage_path.slice(colonIdx + 1) : doc.storage_path;
+  const { data, error } = await supabase.storage
+    .from(bucket)
+    .createSignedUrl(objectPath, 3600);
+  if (error || !data?.signedUrl) throw error || new Error("Could not generate file link");
+  return {
+    url: data.signedUrl,
+    mimeType: inferredMime,
+    isObjectUrl: false,
+  };
+}
+
 export async function openOrDownloadCrmDocument(
   doc: {
     file_name: string;

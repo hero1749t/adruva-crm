@@ -75,18 +75,23 @@ const NewTaskDialog = ({
   const [taskType, setTaskType] = useState<LeadTaskType>(defaultTaskType);
   const [priority, setPriority] = useState<TaskPriority>("medium");
   const [deadlineDate, setDeadlineDate] = useState(() => format(defaultDate, "yyyy-MM-dd"));
+  const [deadlineTime, setDeadlineTime] = useState(() => format(defaultDate, "HH:mm"));
   const [notes, setNotes] = useState("");
   const [assignedTo, setAssignedTo] = useState("");
 
   useEffect(() => {
     if (open) {
       setDeadlineDate(format(defaultDate, "yyyy-MM-dd"));
+      setDeadlineTime(format(defaultDate, "HH:mm"));
       setEntityMode(defaultLeadId ? "lead" : defaultEntityType || "client");
       setLeadId(defaultLeadId || "");
-      setTaskType(defaultLeadId && defaultTaskType === "general" ? "call" : defaultTaskType);
+      setTaskType(defaultLeadId && defaultTaskType === "general" ? "follow_up" : defaultTaskType);
+      if (defaultLeadId && profile?.id) {
+        setAssignedTo(profile.id);
+      }
       if (defaultTitle) setTitle(defaultTitle);
     }
-  }, [open, defaultDate, defaultLeadId, defaultEntityType, defaultTaskType, defaultTitle]);
+  }, [open, defaultDate, defaultLeadId, defaultEntityType, defaultTaskType, defaultTitle, profile?.id]);
 
   const { data: clients = [] } = useQuery({
     queryKey: ["clients-select"],
@@ -136,7 +141,7 @@ const NewTaskDialog = ({
   }, [open, isOwnerOrAdmin, profile?.id]);
 
   const resolvedDeadline = deadlineDate
-    ? new Date(`${deadlineDate}T${format(defaultDate, "HH:mm:ss")}`)
+    ? new Date(`${deadlineDate}T${deadlineTime || format(defaultDate, "HH:mm")}:00`)
     : defaultDate;
 
   const createTask = useMutation({
@@ -161,13 +166,16 @@ const NewTaskDialog = ({
       if (error) throw error;
 
       if (targetLeadId) {
-        const assigneeName = teamMembers.find((m) => m.id === assignedTo)?.name || "Unassigned";
         await supabase.from("lead_activities").insert({
           lead_id: targetLeadId,
           type: "task",
-          content: `Assigned ${TASK_TYPE_OPTIONS.find((t) => t.value === taskType)?.label || "Task"}: "${title.trim()}" → ${assigneeName} (Due ${format(resolvedDeadline, "MMM d")})`,
+          content: `Scheduled ${TASK_TYPE_OPTIONS.find((t) => t.value === taskType)?.label || "Follow-up"}: "${title.trim()}" (Due ${format(resolvedDeadline, "MMM d, h:mm a")})`,
           created_by: profile?.id || null,
         });
+        await supabase
+          .from("leads")
+          .update({ next_followup_at: resolvedDeadline.toISOString() })
+          .eq("id", targetLeadId);
       }
 
       return { id: data.id, targetLeadId };
@@ -232,7 +240,7 @@ const NewTaskDialog = ({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="font-display">
-            {defaultLeadId ? `Assign Lead Task — ${defaultLeadName || "Lead"}` : `New Task — ${format(resolvedDeadline, "MMM d, yyyy")}`}
+            {defaultLeadId ? `Schedule Follow-up — ${defaultLeadName || "Lead"}` : `New Task — ${format(resolvedDeadline, "MMM d, yyyy")}`}
           </DialogTitle>
         </DialogHeader>
 
@@ -336,14 +344,24 @@ const NewTaskDialog = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className={defaultLeadId ? "grid grid-cols-3 gap-3" : "grid grid-cols-3 gap-3"}>
             <div className="space-y-2">
-              <Label htmlFor="task-deadline">Deadline</Label>
+              <Label htmlFor="task-deadline">Date</Label>
               <Input
                 id="task-deadline"
                 type="date"
                 value={deadlineDate}
                 onChange={(e) => setDeadlineDate(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="task-time">Time</Label>
+              <Input
+                id="task-time"
+                type="time"
+                value={deadlineTime}
+                onChange={(e) => setDeadlineTime(e.target.value)}
               />
             </div>
 
@@ -361,25 +379,25 @@ const NewTaskDialog = ({
                 </SelectContent>
               </Select>
             </div>
-
-            {(isOwnerOrAdmin || entityMode === "lead") && (
-              <div className="space-y-2">
-                <Label>Assign to</Label>
-                <Select value={assignedTo} onValueChange={setAssignedTo}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Unassigned" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {teamMembers.map((m) => (
-                      <SelectItem key={m.id} value={m.id}>
-                        {m.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
           </div>
+
+          {!defaultLeadId && isOwnerOrAdmin && (
+            <div className="space-y-2">
+              <Label>Assign to</Label>
+              <Select value={assignedTo} onValueChange={setAssignedTo}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Unassigned" />
+                </SelectTrigger>
+                <SelectContent>
+                  {teamMembers.map((m) => (
+                    <SelectItem key={m.id} value={m.id}>
+                      {m.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
 
           <div className="space-y-2">
             <Label htmlFor="task-notes">Notes (optional)</Label>
