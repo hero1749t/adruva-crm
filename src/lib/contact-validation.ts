@@ -12,9 +12,10 @@ export interface PhoneValidationResult {
 }
 
 /**
- * Validates and normalizes phone numbers.
- * - Rejects malformed local numbers (e.g. 11–12 digits without '+' country code).
- * - Accepts clean 10-digit Indian numbers (normalizing to +91XXXXXXXXXX) or valid E.164 (10–15 digits with '+').
+ * Validates and normalizes phone numbers across India (+91), UAE (+971), and E.164 international formats.
+ * - Accepts clean 10-digit Indian numbers (normalizing to +91 XXXXX XXXXX)
+ * - Accepts UAE numbers with or without '+' (971 + 8-9 digits for landline/mobile, e.g. 9714xxxxxxx, 9715xxxxxxxx)
+ * - Rejects malformed unprefixed 11–12 digit numbers that don't match known country prefixes (0/91/971).
  */
 export function validateAndNormalizePhone(raw: string | null | undefined): PhoneValidationResult {
   const input = (raw || "").trim();
@@ -62,6 +63,14 @@ export function validateAndNormalizePhone(raw: string | null | undefined): Phone
         whatsappDigits: digits,
       };
     }
+    if (digits.startsWith("971") && (digits.length === 11 || digits.length === 12)) {
+      return {
+        valid: true,
+        formatted: `+${digits.slice(0, 3)} ${digits.slice(3)}`,
+        digitsOnly: digits,
+        whatsappDigits: digits,
+      };
+    }
     return {
       valid: false,
       formatted: input,
@@ -71,7 +80,7 @@ export function validateAndNormalizePhone(raw: string | null | undefined): Phone
     };
   }
 
-  // With explicit '+' prefix: enforce valid +91 10-digit rule if +91, else 10-15 digits
+  // With explicit '+' prefix: keep valid E.164 (10–15 digits); enforce 10-digit mobile rule on +91
   if (digits.startsWith("91") && digits.length !== 12) {
     return {
       valid: false,
@@ -82,9 +91,21 @@ export function validateAndNormalizePhone(raw: string | null | undefined): Phone
     };
   }
 
+  if (digits.startsWith("971") && digits.length !== 11 && digits.length !== 12) {
+    return {
+      valid: false,
+      formatted: input,
+      digitsOnly: digits,
+      whatsappDigits: digits,
+      error: `UAE +971 number must have 8 or 9 digits after +971 (found ${digits.length - 3}).`,
+    };
+  }
+
   return {
     valid: true,
-    formatted: `+${digits}`,
+    formatted: digits.startsWith("91") && digits.length === 12
+      ? `+91 ${digits.slice(2, 7)} ${digits.slice(7)}`
+      : `+${digits}`,
     digitsOnly: digits,
     whatsappDigits: digits,
   };

@@ -29,6 +29,7 @@ import {
   type RejectionCriterionKey,
 } from "@/lib/lead-config";
 import { cn } from "@/lib/utils";
+import { buildTelHref, buildWhatsAppHref } from "@/lib/contact-validation";
 import {
   CalendarCheck,
   Search,
@@ -41,7 +42,9 @@ import {
   X,
   ClipboardCheck,
   UserCheck,
-  UserX,
+  Phone,
+  Mail,
+  MessageSquare,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -413,8 +416,39 @@ const MeetingsPage = () => {
                       )}
                     </td>
                     <td className="px-4 py-3 text-xs text-muted-foreground">
-                      <div>{lead.email}</div>
-                      <div>{lead.phone}</div>
+                      <div className="truncate max-w-[180px]">{lead.email}</div>
+                      <div className="whitespace-nowrap">{lead.phone}</div>
+                      <div className="mt-1.5 flex items-center gap-1.5">
+                        {buildTelHref(lead.phone) && (
+                          <a
+                            href={buildTelHref(lead.phone)!}
+                            title={`Call ${lead.phone}`}
+                            className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-emerald-500/30 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20"
+                          >
+                            <Phone className="h-3 w-3" />
+                          </a>
+                        )}
+                        {buildWhatsAppHref(lead.phone) && (
+                          <a
+                            href={buildWhatsAppHref(lead.phone)!}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={`WhatsApp ${lead.phone}`}
+                            className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-green-500/30 bg-green-500/10 text-green-500 hover:bg-green-500/20"
+                          >
+                            <MessageSquare className="h-3 w-3" />
+                          </a>
+                        )}
+                        {lead.email && (
+                          <a
+                            href={`mailto:${lead.email}`}
+                            title={`Email ${lead.email}`}
+                            className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-sky-500/30 bg-sky-500/10 text-sky-400 hover:bg-sky-500/20"
+                          >
+                            <Mail className="h-3 w-3" />
+                          </a>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-3">
                       {canManageRow ? (
@@ -549,12 +583,12 @@ const MeetingsPage = () => {
                             size="sm"
                             disabled={!canManageRow}
                             className={cn(
-                              "h-7 gap-1.5 px-2.5 font-mono text-[10px]",
+                              "h-7 gap-1.5 px-2.5 font-mono text-[10px] whitespace-nowrap",
                               passed && "border-success/50 bg-success/10 text-success"
                             )}
                             onClick={() => setQualLead(lead)}
                           >
-                            <ClipboardCheck className="h-3.5 w-3.5" />
+                            <ClipboardCheck className="h-3.5 w-3.5 shrink-0" />
                             {gatesPassed}/5 · {scoreTotal}/21
                           </Button>
                         );
@@ -564,75 +598,69 @@ const MeetingsPage = () => {
                       <Button
                         variant="outline"
                         size="sm"
-                        className="h-7 gap-1.5 px-2.5 text-xs"
+                        className="h-7 gap-1.5 px-2.5 text-xs whitespace-nowrap"
                         onClick={() => setPdfLead({ id: lead.id, name: lead.name, canEdit: canManageRow })}
                       >
-                        <FileText className="h-3.5 w-3.5 text-primary" />
+                        <FileText className="h-3.5 w-3.5 shrink-0 text-primary" />
                         {leadAttachments.length} PDF{leadAttachments.length !== 1 ? "s" : ""}
                       </Button>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <div className="flex justify-end gap-1">
+                      <div className="flex flex-nowrap items-center justify-end gap-1.5">
                         {lead.converted_client_id ? (
                           <Button
                             variant="outline"
                             size="sm"
-                            className="h-7 gap-1 border-success/40 bg-success/10 px-2 text-xs text-success"
+                            className="h-7 gap-1 border-success/40 bg-success/10 px-2.5 text-xs whitespace-nowrap text-success"
                             onClick={() => navigate(`/clients/${lead.converted_client_id}`)}
                           >
-                            <UserCheck className="h-3.5 w-3.5" /> Client
+                            <UserCheck className="h-3.5 w-3.5 shrink-0" /> Client
                           </Button>
                         ) : canManageRow ? (
-                          <Button
-                            size="sm"
-                            className="h-7 gap-1 px-2 text-xs"
-                            onClick={() => setConvertLead(lead)}
-                          >
-                            <UserCheck className="h-3.5 w-3.5" /> Convert
-                          </Button>
+                          (() => {
+                            const passedQual = hasPassedWonQualification(lead);
+                            return (
+                              <Button
+                                size="sm"
+                                disabled={!passedQual}
+                                title={
+                                  passedQual
+                                    ? "Convert qualified lead to Client"
+                                    : "Complete 5/5 Gates & >= 12/21 Score before converting to Client"
+                                }
+                                className="h-7 gap-1 px-2.5 text-xs whitespace-nowrap"
+                                onClick={() => setConvertLead(lead)}
+                              >
+                                <UserCheck className="h-3.5 w-3.5 shrink-0" /> Convert
+                              </Button>
+                            );
+                          })()
                         ) : null}
                         <Button
                           variant="ghost"
                           size="sm"
-                          className="h-7 gap-1 px-2 text-xs"
+                          className="h-7 gap-1 px-2 text-xs whitespace-nowrap"
                           onClick={() => navigate(`/leads/${lead.id}`)}
                         >
-                          <ExternalLink className="h-3.5 w-3.5" /> Open
+                          <ExternalLink className="h-3.5 w-3.5 shrink-0" /> Open
                         </Button>
                         {canManageRow && (
-                          <>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 gap-1 px-2 text-xs text-destructive hover:bg-destructive/10"
-                              onClick={() =>
-                                setLostLead({
-                                  id: lead.id,
-                                  name: lead.name,
-                                  status: lead.status,
-                                  assigned_to: lead.assigned_to,
-                                  scorecard_total: lead.scorecard_total,
-                                })
-                              }
-                            >
-                              Lost
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 gap-1 px-2 text-xs text-orange-400 hover:bg-orange-500/10 hover:text-orange-300"
-                              onClick={() =>
-                                setRejectLead({
-                                  id: lead.id,
-                                  name: lead.name,
-                                  status: lead.status,
-                                  assigned_to: lead.assigned_to,
-                                })
-                              }
-                            >
-                              <UserX className="h-3.5 w-3.5" /> Reject
-                            </Button>
-                          </>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2 text-xs whitespace-nowrap text-destructive hover:bg-destructive/10"
+                            onClick={() =>
+                              setLostLead({
+                                id: lead.id,
+                                name: lead.name,
+                                status: lead.status,
+                                assigned_to: lead.assigned_to,
+                                scorecard_total: lead.scorecard_total,
+                              })
+                            }
+                          >
+                            Lost
+                          </Button>
                         )}
                       </div>
                     </td>

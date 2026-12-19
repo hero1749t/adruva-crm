@@ -19,6 +19,19 @@ describe("contact-validation", () => {
     expect(buildTelHref("9876543210")).toBe("tel:+919876543210");
   });
 
+  it("supports UAE +971 landline/mobile numbers with or without '+'", () => {
+    const mobile = validateAndNormalizePhone("971501234567");
+    expect(mobile.valid).toBe(true);
+    expect(mobile.whatsappDigits).toBe("971501234567");
+
+    const landline = validateAndNormalizePhone("+971 4 123 4567");
+    expect(landline.valid).toBe(true);
+    expect(landline.whatsappDigits).toBe("97141234567");
+
+    const badUae = validateAndNormalizePhone("+971 50123");
+    expect(badUae.valid).toBe(false);
+  });
+
   it("rejects malformed 11-12 digit numbers without a country prefix", () => {
     const eleven = validateAndNormalizePhone("98765432101");
     expect(eleven.valid).toBe(false);
