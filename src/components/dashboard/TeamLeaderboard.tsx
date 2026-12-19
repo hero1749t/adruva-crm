@@ -1,13 +1,12 @@
 import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { Trophy, Medal, TrendingUp, CheckCircle2, Clock, AlertTriangle } from "lucide-react";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Progress } from "@/components/ui/progress";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { Bar, BarChart, ResponsiveContainer, XAxis } from "recharts";
 
 interface TaskRow {
   assigned_to: string | null;
   status: string | null;
+  created_at?: string | null;
+  completed_at?: string | null;
   profiles?: { name: string } | null;
 }
 
@@ -27,14 +26,11 @@ interface MemberStats {
   rate: number;
 }
 
-const RANK_STYLES = [
-  { icon: Trophy, color: "text-yellow-500", bg: "bg-yellow-500/15", ring: "ring-yellow-500/30" },
-  { icon: Medal, color: "text-muted-foreground", bg: "bg-muted/30", ring: "ring-muted-foreground/20" },
-  { icon: Medal, color: "text-amber-700", bg: "bg-amber-700/15", ring: "ring-amber-700/20" },
-];
+const WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-export function TeamLeaderboard({ tasks, dateRange = "30d" }: TeamLeaderboardProps) {
+export function TeamLeaderboard({ tasks }: TeamLeaderboardProps) {
   const navigate = useNavigate();
+
   const leaderboard = useMemo<MemberStats[]>(() => {
     const map = new Map<string, MemberStats>();
 
@@ -45,9 +41,10 @@ export function TeamLeaderboard({ tasks, dateRange = "30d" }: TeamLeaderboardPro
 
       if (!map.has(id)) {
         const words = profileName.split(" ");
-        const initials = words.length >= 2
-          ? (words[0][0] + words[words.length - 1][0]).toUpperCase()
-          : profileName.slice(0, 2).toUpperCase();
+        const initials =
+          words.length >= 2
+            ? (words[0][0] + words[words.length - 1][0]).toUpperCase()
+            : profileName.slice(0, 2).toUpperCase();
         map.set(id, { id, name: profileName, initials, completed: 0, pending: 0, overdue: 0, total: 0, rate: 0 });
       }
 
@@ -64,108 +61,86 @@ export function TeamLeaderboard({ tasks, dateRange = "30d" }: TeamLeaderboardPro
     return arr;
   }, [tasks]);
 
-  if (leaderboard.length === 0) {
-    return (
-      <div className="rounded-2xl glass p-5">
-        <div className="flex items-center gap-2 mb-4">
-          <Trophy className="h-5 w-5 text-primary" />
-          <h3 className="font-display text-base font-bold text-foreground">Team Leaderboard</h3>
-        </div>
-        <p className="py-6 text-center text-sm text-muted-foreground">No assigned tasks yet</p>
-      </div>
-    );
-  }
+  const weekdayData = useMemo(() => {
+    const counts = Array(7).fill(0);
+    tasks.forEach((t) => {
+      const refDate = t.completed_at || t.created_at;
+      if (!refDate) return;
+      const jsDay = new Date(refDate).getDay(); // 0=Sun..6=Sat
+      const idx = jsDay === 0 ? 6 : jsDay - 1;
+      counts[idx] += 1;
+    });
+    return WEEKDAY_LABELS.map((day, idx) => ({ day, value: counts[idx] }));
+  }, [tasks]);
 
   return (
-    <div className="rounded-2xl glass p-5 transition-all hover:glow-sm">
-      <div className="flex items-center justify-between mb-5">
-        <div className="flex items-center gap-2">
-          <Trophy className="h-5 w-5 text-primary" />
-          <div>
-            <h3 className="font-display text-base font-bold text-foreground">Team Leaderboard</h3>
-            <p className="text-xs text-muted-foreground">Task completion rankings ({dateRange})</p>
+    <div className="rounded-xl border border-border bg-card p-5 flex flex-col justify-between gap-4">
+      <div>
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h3 className="font-display text-sm font-semibold text-foreground">
+            Team Leaderboard{" "}
+            <span className="font-normal text-muted-foreground">
+              · {leaderboard.length} member{leaderboard.length !== 1 ? "s" : ""}
+            </span>
+          </h3>
+        </div>
+
+        {leaderboard.length === 0 ? (
+          <p className="py-4 text-xs text-muted-foreground">No assigned tasks yet</p>
+        ) : (
+          <div className="space-y-3">
+            {leaderboard.slice(0, 3).map((member) => (
+              <div
+                key={member.id}
+                onClick={() => navigate(`/tasks?assigned_to=${member.id}`)}
+                className="cursor-pointer space-y-1.5 rounded-lg p-1.5 -mx-1.5 transition-colors hover:bg-muted/40"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted font-mono text-[10px] font-semibold text-foreground">
+                      {member.initials}
+                    </span>
+                    <span className="truncate font-medium text-foreground">{member.name}</span>
+                    <span className="font-semibold text-foreground">{member.rate}%</span>
+                  </div>
+                  <span className="shrink-0 text-[11px] text-muted-foreground">
+                    {member.completed} done / {member.pending + member.overdue} pending
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                  <div
+                    className="h-full rounded-full bg-foreground/90 light:bg-primary transition-all duration-500"
+                    style={{ width: `${Math.max(member.rate, member.total > 0 ? 4 : 0)}%` }}
+                  />
+                </div>
+              </div>
+            ))}
           </div>
-        </div>
-        <div className="flex items-center gap-1.5 rounded-lg bg-primary/10 px-3 py-1.5">
-          <TrendingUp className="h-3.5 w-3.5 text-primary" />
-          <span className="text-xs font-semibold text-primary">{leaderboard.length} members</span>
-        </div>
+        )}
       </div>
 
-      <div className="space-y-3">
-        {leaderboard.map((member, idx) => {
-          const rankStyle = RANK_STYLES[idx] || null;
-
-          return (
-            <div
-              key={member.id}
-              onClick={() => navigate(`/tasks?assigned_to=${member.id}`)}
-              className="group flex items-center gap-3 rounded-lg border border-border/50 bg-muted/10 px-4 py-3 transition-all hover:bg-muted/20 hover:border-border animate-fade-in cursor-pointer"
-              style={{ animationDelay: `${idx * 60}ms` }}
-            >
-              {/* Rank */}
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center">
-                {rankStyle ? (
-                  <div className={`flex h-7 w-7 items-center justify-center rounded-full ${rankStyle.bg} ring-1 ${rankStyle.ring}`}>
-                    <rankStyle.icon className={`h-3.5 w-3.5 ${rankStyle.color}`} />
-                  </div>
-                ) : (
-                  <span className="text-xs font-bold text-muted-foreground">#{idx + 1}</span>
-                )}
-              </div>
-
-              {/* Avatar + Name */}
-              <Avatar className="h-8 w-8 shrink-0">
-                <AvatarFallback className="text-[10px] font-bold bg-primary/15 text-primary">
-                  {member.initials}
-                </AvatarFallback>
-              </Avatar>
-
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between mb-1">
-                  <span className="truncate text-sm font-semibold text-foreground">{member.name}</span>
-                  <span className="shrink-0 ml-2 text-xs font-bold text-foreground">{member.rate}%</span>
-                </div>
-                <Progress value={member.rate} className="h-1.5" />
-              </div>
-
-              {/* Stats */}
-              <TooltipProvider delayDuration={200}>
-                <div className="flex shrink-0 items-center gap-2">
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <div className="flex items-center gap-1 text-success">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        <span className="text-xs font-bold">{member.completed}</span>
-                      </div>
-                    </TooltipTrigger>
-                    <TooltipContent side="top"><p>Completed</p></TooltipContent>
-                  </Tooltip>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <div className="flex items-center gap-1 text-warning">
-                        <Clock className="h-3.5 w-3.5" />
-                        <span className="text-xs font-bold">{member.pending}</span>
-                      </div>
-                    </TooltipTrigger>
-                    <TooltipContent side="top"><p>Pending</p></TooltipContent>
-                  </Tooltip>
-                  {member.overdue > 0 && (
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <div className="flex items-center gap-1 text-destructive">
-                          <AlertTriangle className="h-3.5 w-3.5" />
-                          <span className="text-xs font-bold">{member.overdue}</span>
-                        </div>
-                      </TooltipTrigger>
-                      <TooltipContent side="top"><p>Overdue</p></TooltipContent>
-                    </Tooltip>
-                  )}
-                </div>
-              </TooltipProvider>
-            </div>
-          );
-        })}
+      {/* Mini Mon-Sun Task Completion Rate */}
+      <div className="pt-2 border-t border-border/60">
+        <p className="mb-2 text-[11px] font-medium text-muted-foreground">Task Completion Rate</p>
+        <div className="h-16 w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={weekdayData} barCategoryGap="24%">
+              <XAxis
+                dataKey="day"
+                axisLine={false}
+                tickLine={false}
+                tick={{ fontSize: 10, fill: "hsl(var(--muted-foreground))" }}
+              />
+              <Bar
+                dataKey="value"
+                fill="hsl(var(--foreground))"
+                className="fill-foreground/85 light:fill-primary"
+                radius={[3, 3, 0, 0]}
+                background={{ fill: "hsl(var(--muted))", radius: 3 }}
+              />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
       </div>
     </div>
   );

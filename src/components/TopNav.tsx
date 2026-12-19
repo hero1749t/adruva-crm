@@ -1,16 +1,31 @@
+import { useState } from "react";
 import { LogOut, Search, Sun, Moon, Menu } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/AuthContext";
 import { useNavigate } from "react-router-dom";
 import { NotificationDropdown } from "@/components/NotificationDropdown";
 import { useTheme } from "@/contexts/ThemeContext";
-import { BRAND } from "@/lib/brand";
 
-const roleBadgeVariant: Record<string, string> = {
-  owner: "bg-destructive/15 text-destructive border border-destructive/20",
-  admin: "bg-primary/15 text-primary border border-primary/20",
-  team: "bg-success/15 text-success border border-success/20",
-};
+function formatRoleLabel(role?: string | null): string {
+  switch (role) {
+    case "owner":
+      return "Owner";
+    case "admin":
+      return "Admin";
+    case "task_manager":
+      return "Task Manager";
+    default:
+      return "Team";
+  }
+}
+
+function getInitials(name?: string | null): string {
+  const clean = String(name || "").trim();
+  if (!clean) return "U";
+  const parts = clean.split(/\s+/);
+  if (parts.length >= 2) return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  return clean.slice(0, 2).toUpperCase();
+}
 
 interface TopNavProps {
   onMenuClick?: () => void;
@@ -20,74 +35,93 @@ export function TopNav({ onMenuClick }: TopNavProps) {
   const { profile, signOut } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const navigate = useNavigate();
+  const [searchValue, setSearchValue] = useState("");
 
   const handleSignOut = async () => {
     await signOut();
     navigate("/login");
   };
 
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = searchValue.trim();
+    navigate(q ? `/leads?search=${encodeURIComponent(q)}` : "/leads");
+  };
+
+  const initials = getInitials(profile?.name);
+  const roleLabel = formatRoleLabel(profile?.role);
+
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between border-b border-border/50 bg-background/80 backdrop-blur-xl px-3 sm:h-16 sm:px-6">
+    <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-background px-3 sm:px-6">
       {/* Left side */}
-      <div className="flex items-center gap-2 sm:gap-4">
+      <div className="flex items-center gap-2 sm:gap-3">
         {onMenuClick && (
           <button
             onClick={onMenuClick}
-            className="rounded-xl p-2 text-muted-foreground transition-colors hover:bg-secondary/50 hover:text-foreground md:hidden"
+            className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:hidden"
           >
             <Menu className="h-5 w-5" />
           </button>
         )}
 
         <div className="flex items-center gap-2 md:hidden">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg gradient-primary font-display text-xs font-bold text-primary-foreground">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg gradient-primary border border-border/40 font-display text-xs font-bold text-white">
             A
           </div>
         </div>
 
-        <div className="relative hidden sm:block sm:w-64 lg:w-80">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <form onSubmit={handleSearchSubmit} className="relative hidden sm:block sm:w-64 lg:w-80">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Search leads, clients, systems..."
-            className="h-9 border-border/50 bg-secondary/30 pl-9 text-sm placeholder:text-muted-foreground/60 focus:bg-secondary/50 transition-colors"
+            value={searchValue}
+            onChange={(e) => setSearchValue(e.target.value)}
+            placeholder="Search leads, clients..."
+            className="h-8 rounded-lg border-border bg-card pl-8 text-xs placeholder:text-muted-foreground/70 focus-visible:ring-1"
           />
-        </div>
+        </form>
       </div>
 
       {/* Right side */}
-      <div className="flex items-center gap-1.5 sm:gap-3">
-        <button className="rounded-xl p-2 text-muted-foreground transition-colors hover:bg-secondary/50 hover:text-foreground sm:hidden">
-          <Search className="h-5 w-5" />
+      <div className="flex items-center gap-1.5 sm:gap-2.5">
+        <button
+          type="button"
+          onClick={() => navigate("/leads")}
+          className="rounded-lg p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:hidden"
+          title="Search leads"
+        >
+          <Search className="h-4 w-4" />
         </button>
 
         <button
+          type="button"
           onClick={toggleTheme}
-          className="rounded-xl p-2 text-muted-foreground transition-all hover:bg-secondary/50 hover:text-foreground"
-          title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+          className="flex h-8 w-8 items-center justify-center rounded-lg border border-transparent text-muted-foreground transition-colors hover:border-border hover:bg-card hover:text-foreground"
+          title={theme === "dark" ? "Switch to Light Swiss theme" : "Switch to Matte Graphite Dark theme"}
         >
-          {theme === "dark" ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
+          {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
         </button>
 
         <NotificationDropdown />
 
-        <div className="flex items-center gap-2.5 sm:gap-3 ml-1">
-          <div className="flex h-8 w-8 items-center justify-center rounded-full gradient-primary font-display text-sm font-bold text-primary-foreground shadow-md shadow-primary/20">
-            {profile?.name?.charAt(0) || "?"}
-          </div>
-          <div className="hidden sm:block">
-            <p className="text-sm font-medium leading-none text-foreground">{profile?.name || "User"}</p>
-            <p className="mt-1 text-[10px] uppercase tracking-[0.16em] text-muted-foreground">{BRAND.shortName} Workspace</p>
-            <span className={`mt-0.5 inline-block rounded-md px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider ${roleBadgeVariant[profile?.role || "team"]}`}>
-              {profile?.role || "team"}
-            </span>
-          </div>
-        </div>
+        <button
+          type="button"
+          onClick={() => navigate("/profile")}
+          className="hidden sm:inline-flex items-center gap-2 rounded-lg border border-border bg-card px-2.5 py-1 text-xs transition-colors hover:bg-muted/60"
+        >
+          <span className="flex h-5 w-5 items-center justify-center rounded-full bg-muted font-mono text-[10px] font-semibold text-foreground">
+            {initials}
+          </span>
+          <span className="font-medium text-foreground">{profile?.name || "User"}</span>
+          <span className="text-muted-foreground">({roleLabel})</span>
+        </button>
 
         <button
+          type="button"
           onClick={handleSignOut}
-          className="rounded-xl p-2 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+          className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+          title="Sign out"
         >
-          <LogOut className="h-[18px] w-[18px]" />
+          <LogOut className="h-4 w-4" />
         </button>
       </div>
     </header>

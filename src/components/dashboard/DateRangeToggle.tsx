@@ -6,22 +6,23 @@ interface DateRangeToggleProps {
 }
 
 const ranges: { value: DateRange; label: string }[] = [
-  { value: "7d", label: "7 Days" },
-  { value: "30d", label: "30 Days" },
-  { value: "90d", label: "90 Days" },
+  { value: "7d", label: "7D" },
+  { value: "30d", label: "30D" },
+  { value: "90d", label: "90D" },
 ];
 
 export function DateRangeToggle({ value, onChange }: DateRangeToggleProps) {
   return (
-    <div className="inline-flex items-center rounded-xl glass p-1 gap-0.5">
+    <div className="inline-flex items-center rounded-lg border border-border bg-muted/50 p-0.5">
       {ranges.map((r) => (
         <button
           key={r.value}
+          type="button"
           onClick={() => onChange(r.value)}
-          className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition-all duration-200 ${
+          className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
             value === r.value
-              ? "gradient-primary text-primary-foreground shadow-md shadow-primary/20"
-              : "text-muted-foreground hover:text-foreground hover:bg-secondary/50"
+              ? "bg-card text-foreground shadow-sm border border-border/80"
+              : "text-muted-foreground hover:text-foreground"
           }`}
         >
           {r.label}

@@ -1,8 +1,17 @@
 import { useState, useEffect, useMemo } from "react";
 import {
-  Users, UserPlus, Trophy, XCircle, UserCheck,
-  ClipboardList, AlertTriangle, DollarSign, ChevronRight,
-  TrendingDown, CheckSquare, Target, Clock, CheckCircle2,
+  Users,
+  UserPlus,
+  Trophy,
+  XCircle,
+  UserCheck,
+  ClipboardList,
+  AlertTriangle,
+  IndianRupee,
+  ChevronRight,
+  Target,
+  Clock,
+  CheckCircle2,
 } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
@@ -10,8 +19,18 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
-  ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line, Legend,
+  AreaChart,
+  Area,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
 } from "recharts";
 import {
   Select,
@@ -29,21 +48,21 @@ import { TeamLeaderboard } from "@/components/dashboard/TeamLeaderboard";
 import { MyWorkCard } from "@/components/dashboard/MyWorkCard";
 import { getAssignmentVisibilityMode } from "@/lib/assignment-visibility";
 import { BRAND } from "@/lib/brand";
+import { cn } from "@/lib/utils";
 
-const CHART_COLORS = [
-  "#FF6B00", "#2D8CFF", "hsl(160, 84%, 39%)",
-  "hsl(38, 92%, 50%)", "hsl(0, 84%, 60%)", "#8A94A6",
-];
-const FUNNEL_COLORS = [
-  "#FF6B00", "#2D8CFF", "hsl(38, 92%, 50%)",
-  "hsl(160, 84%, 39%)", "hsl(142, 71%, 45%)",
-];
+const CLIENT_STATUS_COLORS: Record<string, string> = {
+  active: "#10B981",
+  new: "hsl(var(--primary))",
+  paused: "#F59E0B",
+  completed: "#64748B",
+};
+
 const TOOLTIP_STYLE = {
-  background: "hsl(222, 47%, 10%)",
-  border: "1px solid hsl(222, 30%, 22%)",
-  borderRadius: 12,
-  color: "hsl(210, 40%, 96%)",
-  backdropFilter: "blur(16px)",
+  background: "hsl(var(--popover))",
+  border: "1px solid hsl(var(--border))",
+  borderRadius: 10,
+  color: "hsl(var(--popover-foreground))",
+  fontSize: 12,
 };
 
 function getRangeDays(range: DateRange) {
@@ -71,8 +90,8 @@ const DashboardPage = () => {
   const { profile } = useAuth();
   const [dateRange, setDateRange] = useState<DateRange>("30d");
   const [dashboardScope, setDashboardScope] = useState("all");
+  const [funnelTab, setFunnelTab] = useState<"stages" | "conversion">("stages");
 
-  // Check if user is admin/owner (can see all data)
   const isManager = profile?.role === "owner" || profile?.role === "admin";
   const visibilityMode = getAssignmentVisibilityMode(profile);
   const userId = profile?.id;
@@ -126,29 +145,32 @@ const DashboardPage = () => {
     enabled: isManager,
   });
 
-  // Realtime subscriptions for auto-refresh + toast notifications
   useEffect(() => {
     const channels = [
-      supabase.channel("rt-leads").on(
-        "postgres_changes", { event: "*", schema: "public", table: "leads" },
-        (payload) => {
+      supabase
+        .channel("rt-leads")
+        .on("postgres_changes", { event: "*", schema: "public", table: "leads" }, (payload) => {
           queryClient.invalidateQueries({ queryKey: ["leads-dashboard"] });
           if (payload.eventType === "INSERT") toast.success("New lead added!", { duration: 3000 });
-        }
-      ).subscribe(),
-      supabase.channel("rt-clients").on(
-        "postgres_changes", { event: "*", schema: "public", table: "clients" },
-        () => queryClient.invalidateQueries({ queryKey: ["clients-dashboard"] })
-      ).subscribe(),
-      supabase.channel("rt-tasks").on(
-        "postgres_changes", { event: "*", schema: "public", table: "tasks" },
-        (payload) => {
+        })
+        .subscribe(),
+      supabase
+        .channel("rt-clients")
+        .on("postgres_changes", { event: "*", schema: "public", table: "clients" }, () =>
+          queryClient.invalidateQueries({ queryKey: ["clients-dashboard"] })
+        )
+        .subscribe(),
+      supabase
+        .channel("rt-tasks")
+        .on("postgres_changes", { event: "*", schema: "public", table: "tasks" }, (payload) => {
           queryClient.invalidateQueries({ queryKey: ["tasks-dashboard"] });
           if (payload.eventType === "INSERT") toast.info("New task created", { duration: 3000 });
-        }
-      ).subscribe(),
+        })
+        .subscribe(),
     ];
-    return () => { channels.forEach((c) => supabase.removeChannel(c)); };
+    return () => {
+      channels.forEach((c) => supabase.removeChannel(c));
+    };
   }, [queryClient]);
 
   const selectedMember = useMemo(
@@ -157,15 +179,6 @@ const DashboardPage = () => {
   );
 
   const selectedRoleScope = dashboardScope.startsWith("role:") ? dashboardScope.replace("role:", "") : null;
-  const dashboardLabel = !isManager
-    ? profile?.name || "My Dashboard"
-    : dashboardScope === "all"
-      ? "Agency Overview"
-      : selectedRoleScope
-        ? `${roleLabel(selectedRoleScope)} Dashboard`
-        : selectedMember?.name
-          ? `${selectedMember.name}'s Dashboard`
-          : "Dashboard";
 
   const matchesScope = (assignedId: string | null | undefined, role?: string | null) => {
     if (!isManager) {
@@ -180,26 +193,28 @@ const DashboardPage = () => {
     return true;
   };
 
-  // Filter data based on user role / selected scope
-  const myLeads = useMemo(() => 
-    leads.filter((lead) => {
-      const assignee = teamMembers.find((member) => member.id === lead.assigned_to);
-      return matchesScope(lead.assigned_to, assignee?.role);
-    }),
+  const myLeads = useMemo(
+    () =>
+      leads.filter((lead) => {
+        const assignee = teamMembers.find((member) => member.id === lead.assigned_to);
+        return matchesScope(lead.assigned_to, assignee?.role);
+      }),
     [leads, teamMembers, dashboardScope, isManager, userId, selectedMember, selectedRoleScope]
   );
-  const myClients = useMemo(() => 
-    clients.filter((client) => {
-      const manager = teamMembers.find((member) => member.id === client.assigned_manager);
-      return matchesScope(client.assigned_manager, manager?.role);
-    }),
+  const myClients = useMemo(
+    () =>
+      clients.filter((client) => {
+        const manager = teamMembers.find((member) => member.id === client.assigned_manager);
+        return matchesScope(client.assigned_manager, manager?.role);
+      }),
     [clients, teamMembers, dashboardScope, isManager, userId, selectedMember, selectedRoleScope]
   );
-  const myTasks = useMemo(() => 
-    tasks.filter((task) => {
-      const assignee = teamMembers.find((member) => member.id === task.assigned_to);
-      return matchesScope(task.assigned_to, assignee?.role);
-    }),
+  const myTasks = useMemo(
+    () =>
+      tasks.filter((task) => {
+        const assignee = teamMembers.find((member) => member.id === task.assigned_to);
+        return matchesScope(task.assigned_to, assignee?.role);
+      }),
     [tasks, teamMembers, dashboardScope, isManager, userId, selectedMember, selectedRoleScope]
   );
 
@@ -209,7 +224,6 @@ const DashboardPage = () => {
   const rangeStartISO = rangeStart.toISOString();
   const todayStr = now.toISOString().split("T")[0];
 
-  // Filter data by date range (using filtered data for team members)
   const rangeLeads = useMemo(
     () => myLeads.filter((l) => l.created_at && l.created_at >= rangeStartISO),
     [myLeads, rangeStartISO]
@@ -219,11 +233,12 @@ const DashboardPage = () => {
     [myTasks, rangeStartISO]
   );
 
-  // Metrics for team members (personalized)
   const totalLeads = myLeads.length;
-  const newInRange = rangeLeads.length;
+  const unassignedLeads = myLeads.filter((l) => !l.assigned_to && l.status !== "rejected").length;
   const leadsWon = myLeads.filter((l) => l.status === "lead_won").length;
   const leadsLost = myLeads.filter((l) => l.status === "lead_lost").length;
+  const winRate = totalLeads > 0 ? Math.round((leadsWon / totalLeads) * 100) : 0;
+
   const activeClients = myClients.filter((c) => c.status === "active").length;
   const tasksDueToday = myTasks.filter((t) => t.deadline?.startsWith(todayStr) && t.status !== "completed").length;
   const overdueTasks = myTasks.filter((t) => t.status === "overdue").length;
@@ -233,9 +248,8 @@ const DashboardPage = () => {
     .filter((c) => c.status === "active")
     .reduce((sum, c) => sum + (Number(c.monthly_payment) || 0), 0);
 
-  // Sparkline data: leads created per day over range
   const leadsSparkline = useMemo(() => {
-    const buckets = Array(Math.min(days, 14)).fill(0);
+    const buckets = Array(8).fill(0);
     const step = days / buckets.length;
     rangeLeads.forEach((l) => {
       if (!l.created_at) return;
@@ -246,89 +260,50 @@ const DashboardPage = () => {
     return buckets;
   }, [rangeLeads, days]);
 
-  const tasksSparkline = useMemo(() => {
-    const buckets = Array(Math.min(days, 14)).fill(0);
-    const step = days / buckets.length;
-    rangeTasks.forEach((t) => {
-      if (!t.created_at) return;
-      const daysAgo = (now.getTime() - new Date(t.created_at).getTime()) / (24 * 60 * 60 * 1000);
-      const idx = Math.min(Math.floor((days - daysAgo) / step), buckets.length - 1);
-      if (idx >= 0) buckets[idx]++;
-    });
-    return buckets;
-  }, [rangeTasks, days]);
-
-  // Funnel data (using user's leads)
-  const statusLabels: Record<string, string> = {
-    new_lead: "New Lead",
-    in_progress: "In Progress", lead_won: "Lead Won", rejected: "Rejected Leads", lead_lost: "Lead Lost",
-  };
-  const funnelData = Object.entries(statusLabels).map(([key, name]) => ({
-    name,
-    count: myLeads.filter((l) => l.status === key).length,
-    status: key,
-  }));
-
   const activePipelineLeads = myLeads.filter((l) => l.status !== "rejected");
+  const inProgressOrLaterCount = activePipelineLeads.filter(
+    (l) => l.status === "in_progress" || l.status === "lead_won" || l.status === "lead_lost"
+  ).length;
+
   const conversionFunnelData = [
     {
       name: "New Lead",
+      status: "new_lead",
       value: activePipelineLeads.length,
-      fill: FUNNEL_COLORS[0],
-      rate: totalLeads > 0 ? ((activePipelineLeads.length / totalLeads) * 100).toFixed(0) + "%" : "0%",
+      pct: totalLeads > 0 ? Math.round((activePipelineLeads.length / totalLeads) * 100) : 0,
+      barClass: "bg-foreground/90 light:bg-primary",
     },
     {
       name: "In Progress",
-      value: activePipelineLeads.filter((l) => l.status === "in_progress" || l.status === "lead_won" || l.status === "lead_lost").length,
-      fill: FUNNEL_COLORS[1],
-      rate: totalLeads > 0 ? ((activePipelineLeads.filter((l) => l.status === "in_progress" || l.status === "lead_won" || l.status === "lead_lost").length / totalLeads) * 100).toFixed(0) + "%" : "0%",
+      status: "in_progress",
+      value: inProgressOrLaterCount,
+      pct: totalLeads > 0 ? Math.round((inProgressOrLaterCount / totalLeads) * 100) : 0,
+      barClass: "bg-foreground/80 light:bg-primary",
     },
     {
       name: "Won",
+      status: "lead_won",
       value: leadsWon,
-      fill: FUNNEL_COLORS[2],
-      rate: totalLeads > 0 ? ((leadsWon / totalLeads) * 100).toFixed(0) + "%" : "0%",
+      pct: totalLeads > 0 ? Math.round((leadsWon / totalLeads) * 100) : 0,
+      barClass: "bg-emerald-500 light:bg-primary",
     },
   ];
 
+  const allStageCounts = [
+    { name: "New Lead", status: "new_lead", count: myLeads.filter((l) => l.status === "new_lead").length },
+    { name: "In Progress", status: "in_progress", count: myLeads.filter((l) => l.status === "in_progress").length },
+    { name: "Lead Won", status: "lead_won", count: leadsWon },
+    { name: "Lead Lost", status: "lead_lost", count: leadsLost },
+    { name: "Rejected Leads", status: "rejected", count: myLeads.filter((l) => l.status === "rejected").length },
+  ];
+
   const clientDonut = [
-    { name: "New", value: myClients.filter((c) => c.status === "new").length, status: "new" },
     { name: "Active", value: myClients.filter((c) => c.status === "active").length, status: "active" },
+    { name: "Onboarding", value: myClients.filter((c) => c.status === "new").length, status: "new" },
     { name: "Paused", value: myClients.filter((c) => c.status === "paused").length, status: "paused" },
     { name: "Completed", value: myClients.filter((c) => c.status === "completed").length, status: "completed" },
   ];
   const visibleClientDonut = clientDonut.filter((segment) => segment.value > 0);
-
-  // Task completion over range (adaptive weeks)
-  const weekCount = Math.min(Math.ceil(days / 7), 12);
-  const taskCompletionData = useMemo(() => {
-    const weeks: { label: string; completed: number; pending: number; overdue: number }[] = [];
-    for (let w = weekCount - 1; w >= 0; w--) {
-      const weekEnd = new Date(now);
-      weekEnd.setDate(weekEnd.getDate() - w * 7);
-      const weekStart = new Date(weekEnd);
-      weekStart.setDate(weekStart.getDate() - 7);
-      const label = weekStart.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
-      const completed = myTasks.filter((t) => {
-        if (t.status !== "completed" || !t.completed_at) return false;
-        const d = new Date(t.completed_at);
-        return d >= weekStart && d < weekEnd;
-      }).length;
-      const createdInWeek = myTasks.filter((t) => {
-        if (!t.created_at) return false;
-        const d = new Date(t.created_at);
-        return d >= weekStart && d < weekEnd;
-      });
-      const pending = createdInWeek.filter((t) => t.status === "pending" || t.status === "in_progress").length;
-      const overdueW = createdInWeek.filter((t) => t.status === "overdue").length;
-      weeks.push({ label, completed, pending, overdue: overdueW });
-    }
-    return weeks;
-  }, [myTasks, weekCount]);
-
-  const totalCompleted = myTasks.filter((t) => t.status === "completed").length;
-  const totalTasks = myTasks.length;
-  const completionRate = totalTasks > 0 ? ((totalCompleted / totalTasks) * 100).toFixed(0) : "0";
 
   const myClientIds = useMemo(() => new Set(myClients.map((c) => c.id)), [myClients]);
   const revenueData = useMemo(() => {
@@ -352,44 +327,32 @@ const DashboardPage = () => {
     return months.map(({ month, revenue }) => ({ month, revenue }));
   }, [invoices, myClientIds]);
 
-  // Click handlers for chart drill-downs
-  const handleFunnelBarClick = (data: any) => {
-    if (data?.status === "rejected") {
-      navigate("/rejected-leads");
-    } else if (data?.status) {
-      navigate(`/leads?status=${data.status}`);
-    }
-  };
-  const handleDonutClick = (data: any) => {
-    if (data?.status) navigate(`/clients?status=${data.status}`);
-  };
-
-  // Personal task donut for team members
+  const totalTasks = myTasks.length;
   const personalTaskDonut = [
-    { name: "Completed", value: completedTasks, fill: "hsl(160, 84%, 39%)" },
-    { name: "In Progress", value: myTasks.filter((t) => t.status === "in_progress").length, fill: "hsl(217, 91%, 60%)" },
-    { name: "Pending", value: myTasks.filter((t) => t.status === "pending").length, fill: "hsl(38, 92%, 50%)" },
-    { name: "Overdue", value: overdueTasks, fill: "hsl(0, 84%, 60%)" },
+    { name: "Completed", value: completedTasks, fill: "#10B981" },
+    { name: "In Progress", value: myTasks.filter((t) => t.status === "in_progress").length, fill: "hsl(var(--primary))" },
+    { name: "Pending", value: myTasks.filter((t) => t.status === "pending").length, fill: "#F59E0B" },
+    { name: "Overdue", value: overdueTasks, fill: "#EF4444" },
   ];
 
+  const handleStatusNavigate = (status: string) => {
+    if (status === "rejected") navigate("/rejected-leads");
+    else navigate(`/leads?status=${status}`);
+  };
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      {/* Header Row */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="font-display text-3xl font-bold tracking-tight text-foreground">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-foreground">
             {isManager ? "Growth System Dashboard" : "My Growth Dashboard"}
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {isManager
-              ? `${dashboardLabel} metrics, client growth signals, and team activity`
-              : `Welcome back, ${profile?.name || "Team Member"}! ${BRAND.promise}`}
-          </p>
-        </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          {isManager && (
+
+          {isManager ? (
             <Select value={dashboardScope} onValueChange={setDashboardScope}>
-              <SelectTrigger className="w-full min-w-[220px] border-border bg-muted/30 text-sm sm:w-[280px]">
-                <SelectValue placeholder="Select dashboard view" />
+              <SelectTrigger className="h-8 w-auto min-w-[165px] rounded-lg border-border bg-card text-xs font-medium">
+                <SelectValue placeholder="Agency Overview" />
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
@@ -413,9 +376,14 @@ const DashboardPage = () => {
                 </SelectGroup>
               </SelectContent>
             </Select>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Welcome back, {profile?.name || "Team Member"} · {BRAND.promise}
+            </p>
           )}
-          <DateRangeToggle value={dateRange} onChange={setDateRange} />
         </div>
+
+        <DateRangeToggle value={dateRange} onChange={setDateRange} />
       </div>
 
       {!isManager && (
@@ -431,384 +399,389 @@ const DashboardPage = () => {
 
       {overdueTasks > 0 && (
         <div
-          className="flex items-center justify-between rounded-2xl glass border-destructive/20 bg-destructive/[0.08] px-5 py-3.5 cursor-pointer transition-all hover:bg-destructive/[0.12] hover:shadow-lg hover:shadow-destructive/5 animate-fade-in"
+          className="flex items-center justify-between rounded-xl border border-destructive/25 bg-destructive/10 px-4 py-3 cursor-pointer transition-colors hover:bg-destructive/15"
           onClick={() => navigate("/tasks?status=overdue")}
         >
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-destructive/15">
-              <AlertTriangle className="h-5 w-5 text-destructive" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-destructive">
-                {overdueTasks} overdue task{overdueTasks !== 1 ? "s" : ""} need attention
-              </p>
-              <p className="text-xs text-destructive/60">Click to view and resolve overdue tasks</p>
-            </div>
+            <AlertTriangle className="h-4 w-4 text-destructive shrink-0" />
+            <p className="text-xs font-medium text-destructive">
+              {overdueTasks} overdue task{overdueTasks !== 1 ? "s" : ""} need attention
+            </p>
           </div>
-          <ChevronRight className="h-5 w-5 text-destructive/40" />
+          <ChevronRight className="h-4 w-4 text-destructive/70" />
         </div>
       )}
 
-      {/* Metrics Grid - Different for team members */}
+      {/* 8-Card Bento KPI Grid */}
       {isManager ? (
-        // Manager/Owner view - full metrics
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
           <SparklineMetricCard
-            icon={Users} label="Total Leads" value={totalLeads}
-            color="bg-primary/15 text-primary"
-            sparkData={leadsSparkline} sparkColor="hsl(217, 91%, 60%)"
+            label="Total Leads"
+            value={totalLeads}
+            sparkData={leadsSparkline}
+            sparkVariant="bars"
+            sparkColor="hsl(var(--muted-foreground))"
             onClick={() => navigate("/leads")}
           />
           <SparklineMetricCard
-            icon={UserPlus} label={`New (${dateRange})`} value={newInRange}
-            color="bg-accent/15 text-accent"
-            sparkData={leadsSparkline} sparkColor="hsl(199, 89%, 48%)"
+            label="New / Unassigned"
+            value={unassignedLeads}
+            badge={unassignedLeads > 0 ? "Needs owner" : "All assigned"}
+            badgeTone={unassignedLeads > 0 ? "amber" : "emerald"}
             onClick={() => navigate("/leads")}
           />
           <SparklineMetricCard
-            icon={Trophy} label="Leads Won" value={leadsWon}
-            color="bg-success/15 text-success" sparkColor="hsl(160, 84%, 39%)"
+            label="Leads Won"
+            value={leadsWon}
+            badge={`${winRate}% rate`}
+            badgeTone="emerald"
+            onClick={() => navigate("/leads?status=lead_won")}
           />
           <SparklineMetricCard
-            icon={XCircle} label="Leads Lost" value={leadsLost}
-            color="bg-destructive/15 text-destructive" sparkColor="hsl(0, 84%, 60%)"
+            label="Leads Lost"
+            value={leadsLost}
+            onClick={() => navigate("/leads?status=lead_lost")}
           />
           <SparklineMetricCard
-            icon={UserCheck} label="Active Clients" value={activeClients}
-            color="bg-success/15 text-success"
+            label="Active Clients"
+            value={activeClients}
+            subtext={`From ${leadsWon} won`}
             onClick={() => navigate("/clients")}
           />
           <SparklineMetricCard
-            icon={ClipboardList} label="Due Today" value={tasksDueToday}
-            color="bg-warning/15 text-warning"
-            sparkData={tasksSparkline} sparkColor="hsl(38, 92%, 50%)"
+            label="Due Today"
+            value={tasksDueToday}
             onClick={() => navigate("/tasks")}
           />
           <SparklineMetricCard
-            icon={AlertTriangle} label="Overdue Tasks" value={overdueTasks}
-            color="bg-destructive/15 text-destructive"
+            label="Overdue Tasks"
+            value={overdueTasks}
+            badgeTone={overdueTasks > 0 ? "red" : "neutral"}
             onClick={() => navigate("/tasks?status=overdue")}
           />
-          {profile?.role === "owner" && (
+          {profile?.role === "owner" ? (
             <SparklineMetricCard
-              icon={DollarSign} label="Revenue (Month)" value={`₹${(revenueThisMonth / 1000).toFixed(0)}K`}
-              color="bg-success/15 text-success" sparkColor="hsl(160, 84%, 39%)"
+              icon={IndianRupee}
+              label="Revenue (Month)"
+              value={`₹${(revenueThisMonth / 1000).toFixed(0)}K`}
               onClick={() => navigate("/payments")}
             />
+          ) : (
+            <SparklineMetricCard
+              icon={ClipboardList}
+              label="Pending Tasks"
+              value={pendingTasks}
+              onClick={() => navigate("/tasks?status=pending")}
+            />
           )}
         </div>
       ) : (
-        // Team member view - personal metrics
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <SparklineMetricCard
-            icon={Target} label="My Leads" value={totalLeads}
-            color="bg-primary/15 text-primary"
-            sparkData={leadsSparkline} sparkColor="hsl(217, 91%, 60%)"
-            onClick={() => navigate("/leads")}
-          />
-          <SparklineMetricCard
-            icon={UserCheck} label="My Clients" value={activeClients}
-            color="bg-success/15 text-success"
-            onClick={() => navigate("/clients")}
-          />
-          <SparklineMetricCard
-            icon={ClipboardList} label="Total Tasks" value={totalTasks}
-            color="bg-accent/15 text-accent"
-            sparkData={tasksSparkline} sparkColor="hsl(199, 89%, 48%)"
-            onClick={() => navigate("/tasks")}
-          />
-          <SparklineMetricCard
-            icon={CheckCircle2} label="Completed" value={completedTasks}
-            color="bg-success/15 text-success"
-          />
-          <SparklineMetricCard
-            icon={Clock} label="Pending" value={pendingTasks}
-            color="bg-warning/15 text-warning"
-            onClick={() => navigate("/tasks?status=pending")}
-          />
-          <SparklineMetricCard
-            icon={ClipboardList} label="Due Today" value={tasksDueToday}
-            color="bg-primary/15 text-primary"
-            onClick={() => navigate("/tasks")}
-          />
-          <SparklineMetricCard
-            icon={AlertTriangle} label="Overdue" value={overdueTasks}
-            color="bg-destructive/15 text-destructive"
-            onClick={() => navigate("/tasks?status=overdue")}
-          />
-          <SparklineMetricCard
-            icon={Trophy} label="Won Leads" value={leadsWon}
-            color="bg-success/15 text-success"
-          />
+        <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+          <SparklineMetricCard icon={Target} label="My Leads" value={totalLeads} onClick={() => navigate("/leads")} />
+          <SparklineMetricCard icon={UserCheck} label="My Clients" value={activeClients} onClick={() => navigate("/clients")} />
+          <SparklineMetricCard icon={ClipboardList} label="Total Tasks" value={totalTasks} onClick={() => navigate("/tasks")} />
+          <SparklineMetricCard icon={CheckCircle2} label="Completed" value={completedTasks} />
+          <SparklineMetricCard icon={Clock} label="Pending" value={pendingTasks} onClick={() => navigate("/tasks?status=pending")} />
+          <SparklineMetricCard icon={ClipboardList} label="Due Today" value={tasksDueToday} onClick={() => navigate("/tasks")} />
+          <SparklineMetricCard icon={AlertTriangle} label="Overdue" value={overdueTasks} onClick={() => navigate("/tasks?status=overdue")} />
+          <SparklineMetricCard icon={Trophy} label="Won Leads" value={leadsWon} />
         </div>
       )}
 
-      {/* Charts Row - Conditional based on role */}
-      {isManager ? (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div className="rounded-2xl glass p-5 transition-all hover:glow-sm">
-            <h3 className="mb-4 font-display text-base font-bold text-foreground">Lead Funnel</h3>
-            <p className="mb-2 text-[10px] text-muted-foreground">Click a bar to filter leads</p>
-            {totalLeads === 0 ? (
-              <div className="flex h-[220px] items-center justify-center rounded-xl border border-dashed border-border/60 bg-muted/10">
-                <div className="text-center">
-                  <p className="text-sm font-medium text-foreground">No leads available yet</p>
-                  <p className="mt-1 text-xs text-muted-foreground">Create or assign a lead to make the funnel visible here.</p>
+      {/* Middle Charts Row: Monthly Revenue + Lead & Conversion Funnel */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        {/* Left 6 cols: Monthly Revenue (Owner) OR Task Status (Non-owner) */}
+        <div className="rounded-xl border border-border bg-card p-5 lg:col-span-6">
+          {profile?.role === "owner" ? (
+            <>
+              <div className="mb-4 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h3 className="font-display text-sm font-semibold text-foreground">Monthly Revenue</h3>
+                  <span className="rounded-md border border-border bg-muted/60 px-2 py-0.5 font-mono text-[10px] text-muted-foreground">
+                    ₹, INR
+                  </span>
                 </div>
+                <span className="text-[11px] text-muted-foreground">Last 6 months</span>
               </div>
-            ) : (
-              <ResponsiveContainer width="100%" height={220}>
-                <BarChart data={funnelData.filter((item) => item.count > 0)} layout="vertical" margin={{ left: 20 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(213, 50%, 24%)" />
-                  <XAxis type="number" stroke="hsl(215, 25%, 53%)" fontSize={12} />
-                  <YAxis dataKey="name" type="category" stroke="hsl(215, 25%, 53%)" fontSize={11} width={100} />
-                  <Tooltip contentStyle={TOOLTIP_STYLE} />
-                  <Bar
-                    dataKey="count" radius={[0, 4, 4, 0]} cursor="pointer"
-                    onClick={(_: any, idx: number) => handleFunnelBarClick(funnelData.filter((item) => item.count > 0)[idx])}
-                    isAnimationActive={true} animationDuration={800} animationEasing="ease-out"
-                  >
-                    {funnelData.filter((item) => item.count > 0).map((_, i) => (
-                      <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} className="transition-opacity hover:opacity-80" />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-
-          <div className="rounded-2xl glass p-5 transition-all hover:glow-sm">
-            <h3 className="mb-4 font-display text-base font-bold text-foreground">Client Status</h3>
-            <p className="mb-2 text-[10px] text-muted-foreground">Click a slice to filter clients</p>
-            {visibleClientDonut.length === 0 ? (
-              <div className="flex h-[220px] items-center justify-center rounded-xl border border-dashed border-border/60 bg-muted/10">
-                <div className="text-center">
-                  <p className="text-sm font-medium text-foreground">No clients available yet</p>
-                  <p className="mt-1 text-xs text-muted-foreground">Once clients are created, their status split will appear here.</p>
-                </div>
+              <div className="h-[210px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <AreaChart data={revenueData} margin={{ top: 10, right: 12, left: -12, bottom: 0 }}>
+                    <defs>
+                      <linearGradient id="revenueAreaFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#10B981" stopOpacity={0.28} />
+                        <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
+                    <XAxis
+                      dataKey="month"
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
+                    />
+                    <YAxis
+                      axisLine={false}
+                      tickLine={false}
+                      tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
+                      tickFormatter={(v) => `₹${v / 1000}K`}
+                    />
+                    <Tooltip
+                      contentStyle={TOOLTIP_STYLE}
+                      formatter={(value: number) => [`₹${value.toLocaleString("en-IN")}`, "Revenue"]}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="revenue"
+                      stroke="#10B981"
+                      strokeWidth={2}
+                      fillOpacity={1}
+                      fill="url(#revenueAreaFill)"
+                      dot={{ r: 3.5, fill: "#10B981", strokeWidth: 0 }}
+                      activeDot={{ r: 5, fill: "#10B981" }}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
               </div>
-            ) : (
-              <ResponsiveContainer width="100%" height={220}>
-                <PieChart>
-                  <Pie
-                    data={visibleClientDonut} cx="50%" cy="50%" innerRadius={55} outerRadius={85}
-                    dataKey="value" stroke="none" cursor="pointer"
-                    onClick={(data: any) => handleDonutClick(data)}
-                    isAnimationActive={true} animationDuration={1000} animationEasing="ease-out"
-                  >
-                    {visibleClientDonut.map((_, i) => (
-                      <Cell key={i} fill={["#2D8CFF", "hsl(160, 84%, 39%)", "hsl(38, 92%, 50%)", "#8A94A6"][i]} className="transition-opacity hover:opacity-80" />
-                    ))}
-                  </Pie>
-                  <Tooltip contentStyle={TOOLTIP_STYLE} />
-                  <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
-                </PieChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-        </div>
-      ) : (
-        // Team member - Personal task breakdown and lead status
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div className="rounded-2xl glass p-5 transition-all hover:glow-sm">
-            <h3 className="mb-4 font-display text-base font-bold text-foreground">My Task Status</h3>
-            <p className="mb-2 text-[10px] text-muted-foreground">Breakdown of your assigned tasks</p>
-            <ResponsiveContainer width="100%" height={220}>
-              <PieChart>
-                <Pie
-                  data={personalTaskDonut.filter(d => d.value > 0)} 
-                  cx="50%" cy="50%" innerRadius={55} outerRadius={85}
-                  dataKey="value" stroke="none"
-                  isAnimationActive={true} animationDuration={1000} animationEasing="ease-out"
-                >
-                  {personalTaskDonut.filter(d => d.value > 0).map((entry, i) => (
-                    <Cell key={i} fill={entry.fill} className="transition-opacity hover:opacity-80" />
-                  ))}
-                </Pie>
-                <Tooltip contentStyle={TOOLTIP_STYLE} />
-                <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-
-          <div className="rounded-2xl glass p-5 transition-all hover:glow-sm">
-            <h3 className="mb-4 font-display text-base font-bold text-foreground">My Lead Pipeline</h3>
-            <p className="mb-2 text-[10px] text-muted-foreground">Status of leads assigned to you</p>
-            {totalLeads === 0 ? (
-              <div className="flex h-[220px] items-center justify-center">
-                <p className="text-sm text-muted-foreground">No leads assigned yet</p>
-              </div>
-            ) : (
-              <ResponsiveContainer width="100%" height={220}>
-                <BarChart data={funnelData.filter(d => d.count > 0)} layout="vertical" margin={{ left: 20 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(213, 50%, 24%)" />
-                  <XAxis type="number" stroke="hsl(215, 25%, 53%)" fontSize={12} />
-                  <YAxis dataKey="name" type="category" stroke="hsl(215, 25%, 53%)" fontSize={11} width={100} />
-                  <Tooltip contentStyle={TOOLTIP_STYLE} />
-                  <Bar
-                    dataKey="count" radius={[0, 4, 4, 0]} cursor="pointer"
-                    onClick={(_: any, idx: number) => handleFunnelBarClick(funnelData[idx])}
-                    isAnimationActive={true} animationDuration={800} animationEasing="ease-out"
-                  >
-                    {funnelData.filter(d => d.count > 0).map((_, i) => (
-                      <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} className="transition-opacity hover:opacity-80" />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Conversion Funnel - Manager only */}
-      {isManager && (
-        <div className="rounded-2xl glass p-5 transition-all hover:glow-sm">
-          <div className="mb-4 flex items-center gap-2">
-            <TrendingDown className="h-5 w-5 text-primary" />
-            <div>
-              <h3 className="font-display text-base font-bold text-foreground">Pipeline Conversion Funnel</h3>
-              <p className="text-xs text-muted-foreground">Stage-to-stage progression from all {totalLeads} leads</p>
-            </div>
-          </div>
-          {totalLeads === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">No leads yet to show conversion data</p>
+            </>
           ) : (
-            <div className="flex flex-col gap-3">
-              {conversionFunnelData.map((stage, i) => {
-                const pct = totalLeads > 0 ? (stage.value / totalLeads) * 100 : 0;
-                const prevPct = i > 0 && conversionFunnelData[i - 1].value > 0
-                  ? ((stage.value / conversionFunnelData[i - 1].value) * 100).toFixed(0)
-                  : null;
-                return (
+            <>
+              <div className="mb-4 flex items-center justify-between">
+                <h3 className="font-display text-sm font-semibold text-foreground">My Task Status</h3>
+                <span className="text-[11px] text-muted-foreground">{totalTasks} total</span>
+              </div>
+              <div className="h-[210px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={personalTaskDonut.filter((d) => d.value > 0)}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={52}
+                      outerRadius={76}
+                      dataKey="value"
+                      stroke="none"
+                    >
+                      {personalTaskDonut
+                        .filter((d) => d.value > 0)
+                        .map((entry, i) => (
+                          <Cell key={i} fill={entry.fill} />
+                        ))}
+                    </Pie>
+                    <Tooltip contentStyle={TOOLTIP_STYLE} />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Right 6 cols: Pipeline Conversion Funnel with Stages | Conversion toggle */}
+        <div className="rounded-xl border border-border bg-card p-5 lg:col-span-6 flex flex-col justify-between">
+          <div>
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <h3 className="font-display text-sm font-semibold text-foreground">
+                Pipeline Conversion Funnel
+              </h3>
+              <div className="inline-flex rounded-lg border border-border bg-muted/50 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setFunnelTab("stages")}
+                  className={cn(
+                    "rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors",
+                    funnelTab === "stages"
+                      ? "bg-card text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  Stages
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFunnelTab("conversion")}
+                  className={cn(
+                    "rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors",
+                    funnelTab === "conversion"
+                      ? "bg-card text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  Conversion
+                </button>
+              </div>
+            </div>
+
+            {totalLeads === 0 ? (
+              <div className="flex h-[175px] items-center justify-center rounded-lg border border-dashed border-border">
+                <p className="text-xs text-muted-foreground">No leads yet to show pipeline progression.</p>
+              </div>
+            ) : funnelTab === "stages" ? (
+              <div className="space-y-4 pt-1">
+                {conversionFunnelData.map((stage) => (
                   <div
                     key={stage.name}
-                    className="flex items-center gap-3 animate-fade-in"
-                    style={{ animationDelay: `${i * 100}ms` }}
+                    onClick={() => handleStatusNavigate(stage.status)}
+                    className="cursor-pointer space-y-1.5 group"
                   >
-                    <span className="w-28 shrink-0 text-right text-xs font-medium text-muted-foreground">
-                      {stage.name}
-                    </span>
-                    <div className="relative flex-1 h-9 rounded-lg bg-muted/30 overflow-hidden">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-foreground group-hover:text-primary transition-colors">
+                        {stage.name}
+                      </span>
+                      <span className="font-mono text-muted-foreground">
+                        <strong className="text-foreground">{stage.value}</strong> ({stage.pct}%)
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
                       <div
-                        className="absolute inset-y-0 left-0 rounded-lg transition-all duration-1000 ease-out"
-                        style={{
-                          width: `${Math.max(pct, 2)}%`,
-                          backgroundColor: stage.fill,
-                          opacity: 0.85,
-                        }}
+                        className={cn("h-full rounded-full transition-all duration-500", stage.barClass)}
+                        style={{ width: `${Math.max(stage.pct, stage.value > 0 ? 4 : 0)}%` }}
                       />
-                      <div className="relative z-10 flex h-full items-center justify-between px-3">
-                        <span className="text-xs font-bold text-foreground drop-shadow-sm">
-                          {stage.value} lead{stage.value !== 1 ? "s" : ""}
-                        </span>
-                        <span className="text-[10px] font-mono font-medium text-foreground/80 drop-shadow-sm">
-                          {stage.rate}
-                          {prevPct && (
-                            <span className="ml-1.5 text-muted-foreground">({prevPct}% from prev)</span>
-                          )}
-                        </span>
-                      </div>
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Task Completion Rate */}
-      <div className="rounded-2xl glass p-5 transition-all hover:glow-sm">
-        <div className="mb-4 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <CheckSquare className="h-5 w-5 text-success" />
-            <div>
-              <h3 className="font-display text-base font-bold text-foreground">
-                {isManager ? "Task Completion Rate" : "My Task Progress"}
-              </h3>
-              <p className="text-xs text-muted-foreground">Weekly breakdown ({dateRange})</p>
-            </div>
+                ))}
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {allStageCounts.map((item) => {
+                  const pct = totalLeads > 0 ? Math.round((item.count / totalLeads) * 100) : 0;
+                  return (
+                    <div
+                      key={item.status}
+                      onClick={() => handleStatusNavigate(item.status)}
+                      className="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-xs cursor-pointer hover:bg-muted/50 transition-colors"
+                    >
+                      <span className="text-foreground font-medium w-28 truncate">{item.name}</span>
+                      <div className="flex-1 h-2 rounded-full bg-muted overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-primary transition-all duration-500"
+                          style={{ width: `${Math.max(pct, item.count > 0 ? 4 : 0)}%` }}
+                        />
+                      </div>
+                      <span className="w-16 text-right font-mono text-muted-foreground">
+                        {item.count} ({pct}%)
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-          <div className="flex items-center gap-2 rounded-lg bg-success/10 px-3 py-1.5">
-            <span className="text-lg font-bold text-success">{completionRate}%</span>
-            <span className="text-[10px] font-medium uppercase text-success/70">Overall</span>
-          </div>
+          <p className="mt-3 text-[11px] text-muted-foreground">
+            Click any stage bar to open filtered leads
+          </p>
         </div>
-        <ResponsiveContainer width="100%" height={250}>
-          <BarChart data={taskCompletionData} margin={{ left: -10 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="hsl(213, 50%, 24%)" />
-            <XAxis dataKey="label" stroke="hsl(215, 25%, 53%)" fontSize={11} />
-            <YAxis stroke="hsl(215, 25%, 53%)" fontSize={12} allowDecimals={false} />
-            <Tooltip contentStyle={TOOLTIP_STYLE} />
-            <Legend iconType="circle" wrapperStyle={{ fontSize: 12 }} />
-            <Bar
-              dataKey="completed" stackId="a" fill="hsl(160, 84%, 39%)" name="Completed"
-              isAnimationActive animationDuration={800}
-            />
-            <Bar
-              dataKey="pending" stackId="a" fill="hsl(38, 92%, 50%)" name="Pending"
-              isAnimationActive animationDuration={800}
-            />
-            <Bar
-              dataKey="overdue" stackId="a" fill="hsl(0, 84%, 60%)" radius={[4, 4, 0, 0]} name="Overdue"
-              isAnimationActive animationDuration={800}
-            />
-          </BarChart>
-        </ResponsiveContainer>
       </div>
 
-      {/* Team Leaderboard & Live Activity Feed - Manager only shows leaderboard */}
-      <div className="grid gap-4 lg:grid-cols-2">
-        {isManager && <TeamLeaderboard tasks={rangeTasks} dateRange={dateRange} />}
-        <LiveActivityFeed />
-        {!isManager && (
-          <div className="rounded-2xl glass p-5">
-            <div className="flex items-center gap-2 mb-4">
-              <Target className="h-5 w-5 text-primary" />
-              <h3 className="font-display text-base font-bold text-foreground">Quick Summary</h3>
+      {/* Bottom 3-Column Bento Row: Client Status + Team Leaderboard + Live Activity */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        {/* Col 1: Client Status Donut */}
+        <div className="rounded-xl border border-border bg-card p-5">
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="font-display text-sm font-semibold text-foreground">Client Status</h3>
+            <button
+              type="button"
+              onClick={() => navigate("/clients")}
+              className="text-xs text-muted-foreground hover:text-primary transition-colors"
+            >
+              View all
+            </button>
+          </div>
+
+          <div className="flex items-center gap-4">
+            <div className="relative h-[160px] w-[160px] shrink-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={
+                      visibleClientDonut.length > 0
+                        ? visibleClientDonut
+                        : [{ name: "None", value: 1, status: "empty" }]
+                    }
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={50}
+                    outerRadius={68}
+                    dataKey="value"
+                    stroke="none"
+                    onClick={(data: any) => {
+                      if (data?.status && data.status !== "empty") {
+                        navigate(`/clients?status=${data.status}`);
+                      }
+                    }}
+                  >
+                    {visibleClientDonut.length > 0 ? (
+                      visibleClientDonut.map((entry) => (
+                        <Cell
+                          key={entry.status}
+                          fill={CLIENT_STATUS_COLORS[entry.status] || "#64748B"}
+                          className="cursor-pointer"
+                        />
+                      ))
+                    ) : (
+                      <Cell fill="hsl(var(--muted))" />
+                    )}
+                  </Pie>
+                  {visibleClientDonut.length > 0 && <Tooltip contentStyle={TOOLTIP_STYLE} />}
+                </PieChart>
+              </ResponsiveContainer>
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                <span className="font-display text-2xl font-bold text-foreground leading-none">
+                  {activeClients}
+                </span>
+                <span className="mt-1 text-[11px] text-muted-foreground">Active</span>
+              </div>
             </div>
-            <div className="space-y-4">
-              <div className="flex items-center justify-between p-3 rounded-lg bg-muted/30">
-                <span className="text-sm text-muted-foreground">Completion Rate</span>
-                <span className="text-lg font-bold text-success">{completionRate}%</span>
+
+            <div className="flex-1 space-y-2.5 text-xs">
+              {clientDonut.map((seg) => (
+                <button
+                  key={seg.status}
+                  type="button"
+                  onClick={() => navigate(`/clients?status=${seg.status}`)}
+                  className="flex w-full items-center justify-between gap-2 rounded px-1.5 py-0.5 hover:bg-muted/50 transition-colors"
+                >
+                  <span className="flex items-center gap-2 text-muted-foreground">
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: CLIENT_STATUS_COLORS[seg.status] || "#64748B" }}
+                    />
+                    {seg.name}
+                  </span>
+                  <span className="font-mono font-semibold text-foreground">{seg.value}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Col 2: Team Leaderboard (or Quick Summary for non-managers) */}
+        {isManager ? (
+          <TeamLeaderboard tasks={rangeTasks} dateRange={dateRange} />
+        ) : (
+          <div className="rounded-xl border border-border bg-card p-5 space-y-3">
+            <div className="flex items-center gap-2">
+              <Target className="h-4 w-4 text-primary" />
+              <h3 className="font-display text-sm font-semibold text-foreground">Quick Summary</h3>
+            </div>
+            <div className="space-y-2 text-xs">
+              <div className="flex items-center justify-between rounded-lg bg-muted/40 px-3 py-2">
+                <span className="text-muted-foreground">Tasks Total</span>
+                <span className="font-mono font-semibold text-foreground">{totalTasks}</span>
               </div>
-              <div className="flex items-center justify-between p-3 rounded-lg bg-muted/30">
-                <span className="text-sm text-muted-foreground">Leads Won</span>
-                <span className="text-lg font-bold text-primary">{leadsWon}</span>
+              <div className="flex items-center justify-between rounded-lg bg-muted/40 px-3 py-2">
+                <span className="text-muted-foreground">Leads Won</span>
+                <span className="font-mono font-semibold text-emerald-500">{leadsWon}</span>
               </div>
-              <div className="flex items-center justify-between p-3 rounded-lg bg-muted/30">
-                <span className="text-sm text-muted-foreground">Active Clients</span>
-                <span className="text-lg font-bold text-success">{activeClients}</span>
-              </div>
-              <div className="flex items-center justify-between p-3 rounded-lg bg-muted/30">
-                <span className="text-sm text-muted-foreground">Tasks This Week</span>
-                <span className="text-lg font-bold text-accent">{rangeTasks.length}</span>
+              <div className="flex items-center justify-between rounded-lg bg-muted/40 px-3 py-2">
+                <span className="text-muted-foreground">Active Clients</span>
+                <span className="font-mono font-semibold text-foreground">{activeClients}</span>
               </div>
             </div>
           </div>
         )}
-      </div>
 
-      {/* Revenue Chart (owner only) */}
-      {profile?.role === "owner" && (
-        <div className="rounded-2xl glass p-5 transition-all hover:glow-sm">
-          <h3 className="mb-4 font-display text-base font-bold text-foreground">Monthly Revenue</h3>
-          <ResponsiveContainer width="100%" height={250}>
-            <LineChart data={revenueData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="hsl(213, 50%, 24%)" />
-              <XAxis dataKey="month" stroke="hsl(215, 25%, 53%)" fontSize={12} />
-              <YAxis stroke="hsl(215, 25%, 53%)" fontSize={12} tickFormatter={(v) => `₹${v / 1000}K`} />
-              <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(value: number) => [`₹${value.toLocaleString()}`, "Revenue"]} />
-              <Line
-                type="monotone" dataKey="revenue" stroke="hsl(160, 84%, 39%)" strokeWidth={2}
-                dot={{ fill: "hsl(160, 84%, 39%)", r: 4 }}
-                isAnimationActive animationDuration={1200} animationEasing="ease-out"
-              />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-      )}
+        {/* Col 3: Live Activity */}
+        <LiveActivityFeed />
+      </div>
     </div>
   );
 };
