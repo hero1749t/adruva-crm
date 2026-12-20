@@ -21,6 +21,7 @@ import { sendStatusEmail } from "@/lib/send-status-email";
 import { executeAutomationRules } from "@/lib/automation-engine";
 import { formatFileSize, uploadCrmDocument } from "@/lib/drive-documents";
 import { MAX_EVIDENCE_IMAGES, validateEvidenceFiles } from "@/lib/lead-config";
+import { cn } from "@/lib/utils";
 
 export type LeadEvidenceDialogMode = "outreach" | "response" | "schedule_followup";
 
@@ -259,48 +260,92 @@ export function LeadEvidenceDialog({
 
   const needsScreenshots = mode === "outreach" || mode === "response";
   const isScheduleRequired = mode === "outreach" || mode === "schedule_followup";
+  const canSubmit =
+    !submitMutation.isPending &&
+    (!needsScreenshots || files.length > 0) &&
+    (!isScheduleRequired || Boolean(followupAt));
+
+  const applyPreset = (daysAhead: number, hour = 11) => {
+    const d = new Date();
+    d.setDate(d.getDate() + daysAhead);
+    d.setHours(hour, 0, 0, 0);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    setFollowupAt(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`);
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="border-border bg-card sm:max-w-lg" onClick={(e) => e.stopPropagation()}>
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 font-display">
-            {needsScreenshots ? (
-              <ImagePlus className="h-5 w-5 text-primary" />
-            ) : (
-              <CalendarClock className="h-5 w-5 text-amber-500" />
-            )}
+      <DialogContent className="border-border bg-card sm:max-w-[500px] gap-4 p-5" onClick={(e) => e.stopPropagation()}>
+        <DialogHeader className="space-y-1.5">
+          <div className="flex items-start gap-3">
+            <span
+              className={cn(
+                "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border",
+                needsScreenshots
+                  ? "border-primary/25 bg-primary/10 text-primary"
+                  : "border-amber-500/30 bg-amber-500/10 text-amber-500"
+              )}
+            >
+              {needsScreenshots ? (
+                <ImagePlus className="h-4.5 w-4.5" />
+              ) : (
+                <CalendarClock className="h-4.5 w-4.5" />
+              )}
+            </span>
+            <div className="min-w-0 flex-1 pr-6">
+              <DialogTitle className="font-display text-base font-semibold leading-snug text-foreground">
+                {mode === "outreach"
+                  ? "Outreach Evidence → Contacted"
+                  : mode === "response"
+                    ? "Verify Response → In Progress"
+                    : "Schedule Follow-up"}
+              </DialogTitle>
+              {lead?.name && (
+                <p className="mt-0.5 truncate text-xs font-medium text-muted-foreground">
+                  {lead.name}
+                </p>
+              )}
+            </div>
+          </div>
+          <DialogDescription className="text-xs leading-relaxed text-muted-foreground">
             {mode === "outreach"
-              ? `Outreach Evidence · ${lead?.name || "Lead"}`
+              ? "Attach 1 to 5 outreach screenshot(s) (≤ 8 MB each) and set the next follow-up while awaiting response."
               : mode === "response"
-                ? `Response Evidence → In Progress · ${lead?.name || "Lead"}`
-                : `Schedule Follow-up · ${lead?.name || "Lead"}`}
-          </DialogTitle>
-          <DialogDescription>
-            {mode === "outreach"
-              ? "Upload 1 to 5 outreach screenshot(s) (max 8 MB per image) and schedule the follow-up while awaiting response."
-              : mode === "response"
-                ? "Upload screenshot evidence (max 8 MB per image) proving the lead responded before moving to In Progress."
-                : "Set the next follow-up date & time while this lead remains in Not Responded / Follow-up."}
+                ? "Attach screenshot proof (≤ 8 MB each) showing the lead replied before moving to In Progress."
+                : "Set the next follow-up date & time while this lead stays in follow-up."}
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 pt-1">
+        <div className="space-y-4">
           {needsScreenshots && (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-mono uppercase tracking-wider text-muted-foreground">
-                  {mode === "outreach" ? "Outreach Screenshots" : "Response Screenshots"} ({files.length}/{MAX_EVIDENCE_IMAGES})
+                <span className="font-medium text-foreground">
+                  {mode === "outreach" ? "Outreach Screenshots" : "Response Screenshots"}{" "}
+                  <span className="font-mono text-[11px] text-muted-foreground">
+                    ({files.length}/{MAX_EVIDENCE_IMAGES})
+                  </span>
                 </span>
-                <span className="text-[11px] text-muted-foreground">Images only · Max 8 MB each</span>
+                <span className="text-[11px] text-muted-foreground">PNG, JPG, WEBP · ≤ 8 MB</span>
               </div>
 
-              <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/20 p-4 text-center hover:border-primary/50 hover:bg-primary/5 transition-colors">
-                <UploadCloud className="h-6 w-6 text-primary mb-1" />
-                <span className="text-xs font-medium text-foreground">
-                  Click to attach screenshots (up to {MAX_EVIDENCE_IMAGES} images, ≤ 8 MB each)
+              <label
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  handleFilePick(e.dataTransfer.files);
+                }}
+                className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/20 px-4 py-5 text-center transition-colors hover:border-primary/60 hover:bg-primary/5"
+              >
+                <span className="mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-primary/10 text-primary">
+                  <UploadCloud className="h-4.5 w-4.5" />
                 </span>
-                <span className="text-[11px] text-muted-foreground">PNG, JPG, WEBP</span>
+                <span className="text-xs font-medium text-foreground">
+                  Click or drag screenshots here
+                </span>
+                <span className="mt-0.5 text-[11px] text-muted-foreground">
+                  Up to {MAX_EVIDENCE_IMAGES} images · Max 8 MB each
+                </span>
                 <input
                   type="file"
                   accept="image/png,image/jpeg,image/webp,image/*"
@@ -316,19 +361,20 @@ export function LeadEvidenceDialog({
               {fileError && <p className="text-xs text-destructive">{fileError}</p>}
 
               {files.length > 0 && (
-                <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                <div className="max-h-32 space-y-1.5 overflow-y-auto pr-0.5">
                   {files.map((f, idx) => (
                     <div
                       key={`${f.name}-${idx}`}
-                      className="flex items-center justify-between rounded-lg border border-border bg-background/70 px-3 py-1.5 text-xs"
+                      className="flex items-center justify-between gap-2 rounded-lg border border-border/80 bg-muted/25 px-3 py-1.5 text-xs"
                     >
                       <span className="truncate font-medium text-foreground">{f.name}</span>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="font-mono text-[11px] text-muted-foreground">{formatFileSize(f.size)}</span>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <span className="font-mono text-[10px] text-muted-foreground">{formatFileSize(f.size)}</span>
                         <button
                           type="button"
                           onClick={() => removeFile(idx)}
-                          className="text-muted-foreground hover:text-destructive"
+                          className="rounded p-0.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                          aria-label={`Remove ${f.name}`}
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -340,22 +386,61 @@ export function LeadEvidenceDialog({
             </div>
           )}
 
-          <div className="space-y-1.5">
-            <label className="font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
-              {mode === "response" ? "Next Follow-up Schedule (Optional)" : "Schedule Next Follow-up"}{" "}
-              {isScheduleRequired && <span className="text-destructive">*</span>}
-            </label>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-medium text-foreground">
+                {mode === "response" ? "Next Follow-up Schedule" : "Schedule Next Follow-up"}{" "}
+                {isScheduleRequired ? (
+                  <span className="text-destructive">*</span>
+                ) : (
+                  <span className="font-normal text-muted-foreground">(optional)</span>
+                )}
+              </label>
+              {mode === "response" && followupAt && (
+                <button
+                  type="button"
+                  className="text-[11px] text-muted-foreground hover:text-foreground"
+                  onClick={() => setFollowupAt("")}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
             <Input
               type="datetime-local"
               value={followupAt}
               onChange={(e) => setFollowupAt(e.target.value)}
-              className="border-border bg-muted/30 font-mono text-xs"
+              className="h-9 border-border bg-muted/25 font-mono text-xs focus-visible:border-primary focus-visible:ring-1 focus-visible:ring-primary/40 dark:[color-scheme:dark]"
             />
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => applyPreset(1, 11)}
+                className="rounded-md border border-border bg-muted/30 px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-foreground"
+              >
+                Tomorrow 11 AM
+              </button>
+              <button
+                type="button"
+                onClick={() => applyPreset(2, 11)}
+                className="rounded-md border border-border bg-muted/30 px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-foreground"
+              >
+                In 2 days
+              </button>
+              <button
+                type="button"
+                onClick={() => applyPreset(7, 11)}
+                className="rounded-md border border-border bg-muted/30 px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:bg-primary/5 hover:text-foreground"
+              >
+                Next week
+              </button>
+            </div>
           </div>
 
           <div className="space-y-1.5">
-            <label className="font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
-              Follow-up / Call Notes
+            <label className="text-xs font-medium text-foreground">
+              Follow-up / Call Notes{" "}
+              <span className="font-normal text-muted-foreground">(optional)</span>
             </label>
             <Textarea
               value={notes}
@@ -368,31 +453,37 @@ export function LeadEvidenceDialog({
                     ? "e.g. Replied interested in AI Voice agent, asked for deck"
                     : "e.g. Follow-up attempt #2 scheduled"
               }
-              className="border-border bg-muted/30 text-sm"
+              className="resize-none border-border bg-muted/25 text-xs focus-visible:border-primary focus-visible:ring-1 focus-visible:ring-primary/40"
             />
           </div>
         </div>
 
-        <DialogFooter className="gap-2">
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
-          </Button>
-          <Button
-            onClick={() => submitMutation.mutate()}
-            disabled={
-              submitMutation.isPending ||
-              (needsScreenshots && files.length === 0) ||
-              (isScheduleRequired && !followupAt)
-            }
-            className="gap-2"
-          >
-            {submitMutation.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
-            {mode === "outreach"
-              ? "Save Evidence & Mark Contacted"
-              : mode === "response"
-                ? "Verify Response → In Progress"
-                : "Save Follow-up Schedule"}
-          </Button>
+        <DialogFooter className="flex-col-reverse gap-2 pt-1 sm:flex-row sm:items-center sm:justify-between">
+          <div className="text-[11px] text-muted-foreground">
+            {needsScreenshots && files.length === 0
+              ? "Attach at least 1 screenshot to continue"
+              : isScheduleRequired && !followupAt
+                ? "Pick a follow-up date & time"
+                : null}
+          </div>
+          <div className="flex items-center justify-end gap-2">
+            <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => submitMutation.mutate()}
+              disabled={!canSubmit}
+              className="gap-1.5 bg-emerald-600 text-white hover:bg-emerald-500 disabled:bg-emerald-600/40 disabled:text-white/75 disabled:opacity-100"
+            >
+              {submitMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {mode === "outreach"
+                ? "Save & Mark Contacted"
+                : mode === "response"
+                  ? "Verify → In Progress"
+                  : "Save Schedule"}
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>
