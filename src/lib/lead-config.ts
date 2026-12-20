@@ -25,24 +25,24 @@ export const MAX_EVIDENCE_IMAGES = 5;
 export const MAX_EVIDENCE_FILE_BYTES = 8 * 1024 * 1024; // 8 MB
 
 export const LEAD_STATUS_CONFIG: Record<LeadStatusKey, { label: string; color: string }> = {
-  new_lead: { label: "New Lead", color: "bg-muted text-muted-foreground" },
-  accepted: { label: "Accepted", color: "bg-emerald-500/20 text-emerald-500 border border-emerald-500/30" },
-  contacted: { label: "Contacted", color: "bg-sky-500/20 text-sky-500 border border-sky-500/30" },
-  in_progress: { label: "In Progress", color: "bg-warning/20 text-warning" },
-  meeting_booked: { label: "Meeting Booked", color: "bg-indigo-500/20 text-indigo-500 border border-indigo-500/30" },
-  lead_won: { label: "Lead Won", color: "bg-success/20 text-success" },
-  rejected: { label: "Rejected Leads", color: "bg-red-500/20 text-red-500 border border-red-500/30" },
-  lead_lost: { label: "Lead Lost", color: "bg-destructive/20 text-destructive" },
+  new_lead: { label: "New Lead", color: "bg-slate-600/85 text-slate-100 border border-slate-500/40 [.light_&]:bg-slate-700 [.light_&]:text-white [.light_&]:border-slate-700" },
+  accepted: { label: "Accepted", color: "bg-emerald-600 text-white border border-emerald-500/50 [.light_&]:bg-emerald-600 [.light_&]:border-emerald-600" },
+  contacted: { label: "Contacted", color: "bg-sky-600 text-white border border-sky-500/50 [.light_&]:bg-sky-600 [.light_&]:border-sky-600" },
+  in_progress: { label: "In Progress", color: "bg-amber-500 text-zinc-950 border border-amber-400/60 [.light_&]:bg-amber-400 [.light_&]:text-zinc-950 [.light_&]:border-amber-500/70" },
+  meeting_booked: { label: "Meeting Booked", color: "bg-indigo-600 text-white border border-indigo-500/50 [.light_&]:bg-indigo-600 [.light_&]:border-indigo-600" },
+  lead_won: { label: "Lead Won", color: "bg-green-700 text-white border border-green-500/50 [.light_&]:bg-green-700 [.light_&]:border-green-700" },
+  rejected: { label: "Rejected Leads", color: "bg-red-600 text-white border border-red-500/50 [.light_&]:bg-red-600 [.light_&]:border-red-600" },
+  lead_lost: { label: "Lead Lost", color: "bg-rose-600 text-white border border-rose-500/50 [.light_&]:bg-rose-600 [.light_&]:border-rose-600" },
 };
 
 export const LEAD_SUB_STATUS_CONFIG: Record<LeadSubStatusKey, { label: string; color: string }> = {
   none: { label: "Unassigned", color: "bg-muted/60 text-muted-foreground" },
-  pending_acceptance: { label: "Pending Accept", color: "bg-amber-500/15 text-amber-500 border border-amber-500/30" },
-  awaiting_outreach: { label: "Awaiting Outreach", color: "bg-emerald-500/15 text-emerald-500 border border-emerald-500/30" },
-  not_responded: { label: "Not Responded", color: "bg-amber-500/15 text-amber-500 border border-amber-500/30" },
-  responded: { label: "Responded", color: "bg-emerald-500/15 text-emerald-500 border border-emerald-500/30" },
-  active_followup: { label: "Follow-up Active", color: "bg-sky-500/15 text-sky-500 border border-sky-500/30" },
-  qualified: { label: "Qualified", color: "bg-emerald-500/15 text-emerald-500 border border-emerald-500/30" },
+  pending_acceptance: { label: "Pending Accept", color: "bg-amber-500/10 text-amber-300 [.light_&]:text-amber-700 border border-amber-400/25" },
+  awaiting_outreach: { label: "Awaiting Outreach", color: "bg-emerald-500/10 text-emerald-300 [.light_&]:text-emerald-700 border border-emerald-400/25" },
+  not_responded: { label: "Not Responded", color: "bg-amber-500/10 text-amber-300 [.light_&]:text-amber-700 border border-amber-400/25" },
+  responded: { label: "Responded", color: "bg-emerald-500/10 text-emerald-300 [.light_&]:text-emerald-700 border border-emerald-400/25" },
+  active_followup: { label: "Follow-up Active", color: "bg-sky-500/10 text-sky-300 [.light_&]:text-sky-700 border border-sky-400/25" },
+  qualified: { label: "Qualified", color: "bg-emerald-500/10 text-emerald-300 [.light_&]:text-emerald-700 border border-emerald-400/25" },
 };
 
 export const LEAD_STATUS_TABS: { key: "all" | LeadStatusKey; label: string }[] = [
@@ -115,15 +115,15 @@ export const PRIORITY_TIER_OPTIONS: {
   group: "A" | "B" | "C";
   color: string;
 }[] = [
-  { value: "A1", label: "A1 — Highest", group: "A", color: "bg-emerald-500/20 text-emerald-400 border-emerald-500/30" },
-  { value: "A2", label: "A2 — High", group: "A", color: "bg-emerald-500/15 text-emerald-300 border-emerald-500/25" },
-  { value: "A3", label: "A3 — High-Std", group: "A", color: "bg-teal-500/15 text-teal-300 border-teal-500/25" },
-  { value: "B1", label: "B1 — Core Top", group: "B", color: "bg-sky-500/20 text-sky-400 border-sky-500/30" },
-  { value: "B2", label: "B2 — Core Mid", group: "B", color: "bg-sky-500/15 text-sky-300 border-sky-500/25" },
-  { value: "B3", label: "B3 — Core Base", group: "B", color: "bg-blue-500/15 text-blue-300 border-blue-500/25" },
-  { value: "C1", label: "C1 — Scale Top", group: "C", color: "bg-amber-500/20 text-amber-400 border-amber-500/30" },
-  { value: "C2", label: "C2 — Scale Mid", group: "C", color: "bg-amber-500/15 text-amber-300 border-amber-500/25" },
-  { value: "C3", label: "C3 — Scale Base", group: "C", color: "bg-muted text-muted-foreground border-border" },
+  { value: "A1", label: "A1 — Highest", group: "A", color: "bg-rose-600 text-white border-rose-500 font-bold" },
+  { value: "A2", label: "A2 — High", group: "A", color: "bg-orange-500 text-white border-orange-400 font-bold" },
+  { value: "A3", label: "A3 — High-Std", group: "A", color: "bg-amber-500 text-zinc-950 border-amber-400 font-bold" },
+  { value: "B1", label: "B1 — Core Top", group: "B", color: "bg-blue-600 text-white border-blue-500 font-bold" },
+  { value: "B2", label: "B2 — Core Mid", group: "B", color: "bg-sky-600 text-white border-sky-500 font-bold" },
+  { value: "B3", label: "B3 — Core Base", group: "B", color: "bg-indigo-600 text-white border-indigo-500 font-bold" },
+  { value: "C1", label: "C1 — Scale Top", group: "C", color: "bg-slate-600 text-white border-slate-500 font-bold" },
+  { value: "C2", label: "C2 — Scale Mid", group: "C", color: "bg-slate-700 text-slate-200 border-slate-600 font-bold" },
+  { value: "C3", label: "C3 — Scale Base", group: "C", color: "bg-muted text-muted-foreground border-border font-bold" },
 ];
 
 export const PRIORITY_TIER_MAP: Record<PriorityTier, (typeof PRIORITY_TIER_OPTIONS)[number]> =
