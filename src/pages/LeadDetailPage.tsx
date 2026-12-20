@@ -678,8 +678,8 @@ const LeadDetailPage = () => {
                       isCurrent
                         ? "bg-[#2563EB] text-white shadow-[0_0_16px_rgba(37,99,235,0.3)] font-semibold"
                         : isCompleted
-                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-600/30 dark:text-emerald-200"
-                          : "bg-muted text-muted-foreground dark:bg-[#181C23] dark:text-slate-400"
+                          ? "bg-emerald-500/20 text-emerald-500 font-medium"
+                          : "bg-muted text-muted-foreground"
                     )}
                   >
                     <span>{stage.label}</span>
@@ -980,12 +980,12 @@ const LeadDetailPage = () => {
                   className={cn(
                     "flex items-center gap-3.5 rounded-xl border p-3.5",
                     isOverdue
-                      ? "border-red-300 bg-red-50 text-red-900 dark:border-red-500/40 dark:bg-red-500/10 dark:text-red-300"
+                      ? "border-red-500/35 bg-red-500/10 text-red-500"
                       : isEmerald
-                        ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-500/35 dark:bg-emerald-500/10 dark:text-emerald-300"
+                        ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-500"
                         : isNeutral
-                          ? "border-border bg-muted/60 text-foreground dark:bg-muted/30 dark:text-muted-foreground"
-                          : "border-amber-300 bg-amber-50 text-amber-900 dark:border-[#F59E0B]/40 dark:bg-[#1B1712] dark:text-[#FBBF24]"
+                          ? "border-border bg-muted/40 text-muted-foreground"
+                          : "border-amber-500/35 bg-amber-500/10 text-amber-500"
                   )}
                 >
                   <HourglassRingTimer
@@ -994,7 +994,7 @@ const LeadDetailPage = () => {
                     isOverdue={isOverdue}
                   />
                   <div className="min-w-0 flex-1">
-                    <p className="font-display text-lg font-bold leading-tight tracking-tight text-slate-900 dark:text-white tabular-nums">
+                    <p className="font-display text-lg font-bold leading-tight tracking-tight text-foreground tabular-nums">
                       {headline}
                     </p>
                     <p className="mt-0.5 truncate text-[11px] font-medium opacity-90">

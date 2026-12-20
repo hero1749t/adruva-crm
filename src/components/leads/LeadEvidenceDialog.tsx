@@ -410,7 +410,7 @@ export function LeadEvidenceDialog({
               type="datetime-local"
               value={followupAt}
               onChange={(e) => setFollowupAt(e.target.value)}
-              className="h-9 border-border bg-muted/25 font-mono text-xs focus-visible:border-primary focus-visible:ring-1 focus-visible:ring-primary/40 dark:[color-scheme:dark]"
+              className="h-9 border-border bg-muted/25 font-mono text-xs focus-visible:border-primary focus-visible:ring-1 focus-visible:ring-primary/40 [color-scheme:dark] [.light_&]:[color-scheme:light]"
             />
             <div className="flex flex-wrap gap-1.5">
               <button
