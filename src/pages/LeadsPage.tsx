@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Search, Plus, Download, Upload, ChevronLeft, ChevronRight, Trash2, UserPlus, X, ArrowUpDown, LayoutGrid, List, CalendarCheck, FileText, UserX, SlidersHorizontal, User, MoreHorizontal, Clock, ImagePlus } from "lucide-react";
+import { Search, Plus, Download, Upload, ChevronLeft, ChevronRight, Trash2, UserPlus, X, ArrowUpDown, LayoutGrid, List, CalendarCheck, FileText, UserX, SlidersHorizontal, User, MoreHorizontal, Clock, ImagePlus, Columns3 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
@@ -106,6 +106,7 @@ const LeadsPage = () => {
   const [dateFilter, setDateFilter] = useState<string>(searchParams.get("date") || "all");
   const [timerFilter, setTimerFilter] = useState<string>(searchParams.get("timer") || "all");
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [visibleCustomFieldIds, setVisibleCustomFieldIds] = useState<string[]>([]);
   const [draftStatus, setDraftStatus] = useState<string>(validInitialStatus);
   const [draftPriority, setDraftPriority] = useState<string>(searchParams.get("priority") || "all");
   const [draftAssigned, setDraftAssigned] = useState<string>(searchParams.get("assigned") || "all");
@@ -639,6 +640,8 @@ const LeadsPage = () => {
   const startItem = totalCount === 0 ? 0 : (page - 1) * perPage + 1;
   const endItem = Math.min(page * perPage, totalCount);
 
+  const activeCustomFieldDefs = customFieldDefs.filter((def) => visibleCustomFieldIds.includes(def.id));
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -835,6 +838,57 @@ const LeadsPage = () => {
               <User className="h-3.5 w-3.5" />
               My Leads
             </Button>
+          )}
+
+          {customFieldDefs.length > 0 && (
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button variant="outline" size="sm" className="h-9 gap-1.5 rounded-lg px-3 text-xs font-medium">
+                  <Columns3 className="h-3.5 w-3.5" />
+                  Columns
+                  {activeCustomFieldDefs.length > 0 && (
+                    <span className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold text-primary-foreground">
+                      {activeCustomFieldDefs.length}
+                    </span>
+                  )}
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-[240px] border-border bg-card p-3 shadow-xl">
+                <div className="mb-2 flex items-center justify-between">
+                  <p className="text-xs font-semibold text-foreground">Extra Columns</p>
+                  {activeCustomFieldDefs.length > 0 && (
+                    <button
+                      type="button"
+                      className="text-[11px] text-primary hover:underline"
+                      onClick={() => setVisibleCustomFieldIds([])}
+                    >
+                      Hide all
+                    </button>
+                  )}
+                </div>
+                <div className="space-y-1.5">
+                  {customFieldDefs.map((def) => {
+                    const checked = visibleCustomFieldIds.includes(def.id);
+                    return (
+                      <label
+                        key={def.id}
+                        className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-xs text-foreground hover:bg-muted/40"
+                      >
+                        <Checkbox
+                          checked={checked}
+                          onCheckedChange={() => {
+                            setVisibleCustomFieldIds((prev) =>
+                              prev.includes(def.id) ? prev.filter((id) => id !== def.id) : [...prev, def.id]
+                            );
+                          }}
+                        />
+                        <span className="truncate">{def.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </PopoverContent>
+            </Popover>
           )}
 
           <Popover
@@ -1065,8 +1119,10 @@ const LeadsPage = () => {
               <th className="px-3 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">Status</th>
               <th className="px-3 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">Timer</th>
               <th className="px-4 py-3 text-right font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">Action</th>
-              {customFieldDefs.map((def) => (
-                <th key={def.id} className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">{def.label}</th>
+              {activeCustomFieldDefs.map((def) => (
+                <th key={def.id} className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground whitespace-nowrap">
+                  {def.label}
+                </th>
               ))}
             </tr>
           </thead>
@@ -1074,14 +1130,14 @@ const LeadsPage = () => {
             {isLoading ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <tr key={i} className="border-b border-border/50">
-                  {Array.from({ length: (canSelectLeads ? 7 : 6) + customFieldDefs.length }).map((_, j) => (
+                  {Array.from({ length: (canSelectLeads ? 7 : 6) + activeCustomFieldDefs.length }).map((_, j) => (
                     <td key={j} className="px-4 py-3"><div className="h-4 w-24 animate-pulse rounded bg-muted" /></td>
                   ))}
                 </tr>
               ))
             ) : leads.length === 0 ? (
               <tr>
-                <td colSpan={(canSelectLeads ? 7 : 6) + customFieldDefs.length} className="px-4 py-12 text-center text-muted-foreground">No leads found</td>
+                <td colSpan={(canSelectLeads ? 7 : 6) + activeCustomFieldDefs.length} className="px-4 py-12 text-center text-muted-foreground">No leads found</td>
               </tr>
             ) : (
               leads.map((lead) => {
@@ -1420,11 +1476,19 @@ const LeadsPage = () => {
                           Lead Won
                         </Button>
                       ) : (
-                        <span className="text-xs text-muted-foreground/50">—</span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 px-2.5 text-[11px] text-muted-foreground hover:text-foreground whitespace-nowrap"
+                          onClick={() => navigate(`/leads/${lead.id}`)}
+                        >
+                          Open
+                        </Button>
                       )}
                     </td>
-                    {customFieldDefs.map((def) => (
-                      <td key={def.id} className="px-4 py-3 text-muted-foreground" onClick={(e) => e.stopPropagation()}>
+                    {activeCustomFieldDefs.map((def) => (
+                      <td key={def.id} className="px-4 py-3 text-muted-foreground whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         <CustomFieldTableCell
                           entityType="lead"
                           entityId={lead.id}
