@@ -526,16 +526,6 @@ const LeadDetailPage = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {canManageLead && (lead.status === "contacted" || lead.status === "in_progress") && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 gap-1.5 text-xs whitespace-nowrap"
-              onClick={() => setLeadTaskDialogOpen(true)}
-            >
-              <Plus className="h-3.5 w-3.5 text-primary" /> Create Task
-            </Button>
-          )}
           {lead.status === "new_lead" && canUserAcceptOrRejectNewLead(lead, profile?.id).allowed && (
             <Button
               size="sm"
@@ -580,9 +570,9 @@ const LeadDetailPage = () => {
                 variant="outline"
                 size="sm"
                 className="h-8 gap-1.5 text-xs whitespace-nowrap"
-                onClick={() => setEvidenceMode("schedule_followup")}
+                onClick={() => setLeadTaskDialogOpen(true)}
               >
-                <Clock className="h-3.5 w-3.5 text-primary" /> Follow-up Timer
+                <Plus className="h-3.5 w-3.5 text-primary" /> Create Task
               </Button>
               <Button
                 size="sm"
