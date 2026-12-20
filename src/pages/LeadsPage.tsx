@@ -1059,19 +1059,14 @@ const LeadsPage = () => {
                   <Checkbox checked={allPageSelected && leads.length > 0} onCheckedChange={toggleAll} aria-label="Select all" />
                 </th>
               )}
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Name</th>
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Email</th>
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Company</th>
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Phone</th>
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Priority</th>
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Status</th>
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Timer</th>
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Next Action</th>
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">PDFs</th>
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Assigned To</th>
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Created</th>
+              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">Lead</th>
+              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">Contact</th>
+              <th className="px-3 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">Priority</th>
+              <th className="px-3 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">Status</th>
+              <th className="px-3 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">Timer</th>
+              <th className="px-4 py-3 text-right font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">Action</th>
               {customFieldDefs.map((def) => (
-                <th key={def.id} className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">{def.label}</th>
+                <th key={def.id} className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">{def.label}</th>
               ))}
             </tr>
           </thead>
@@ -1079,14 +1074,14 @@ const LeadsPage = () => {
             {isLoading ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <tr key={i} className="border-b border-border/50">
-                  {Array.from({ length: (canSelectLeads ? 12 : 11) + customFieldDefs.length }).map((_, j) => (
+                  {Array.from({ length: (canSelectLeads ? 7 : 6) + customFieldDefs.length }).map((_, j) => (
                     <td key={j} className="px-4 py-3"><div className="h-4 w-24 animate-pulse rounded bg-muted" /></td>
                   ))}
                 </tr>
               ))
             ) : leads.length === 0 ? (
               <tr>
-                <td colSpan={(canSelectLeads ? 12 : 11) + customFieldDefs.length} className="px-4 py-12 text-center text-muted-foreground">No leads found</td>
+                <td colSpan={(canSelectLeads ? 7 : 6) + customFieldDefs.length} className="px-4 py-12 text-center text-muted-foreground">No leads found</td>
               </tr>
             ) : (
               leads.map((lead) => {
@@ -1113,26 +1108,56 @@ const LeadsPage = () => {
                       </td>
                     )}
                     <td className="px-4 py-3">
-                      <button
-                        type="button"
-                        className="text-left font-medium text-foreground hover:text-primary"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          navigate(`/leads/${lead.id}`);
-                        }}
-                      >
-                        {lead.name}
-                      </button>
+                      {(() => {
+                        const initials = (lead.name || "L")
+                          .split(/\s+/)
+                          .filter(Boolean)
+                          .slice(0, 2)
+                          .map((w) => w[0]?.toUpperCase() || "")
+                          .join("");
+                        const companyDiffers =
+                          Boolean(lead.company_name?.trim()) &&
+                          lead.company_name!.trim().toLowerCase() !== (lead.name || "").trim().toLowerCase();
+                        return (
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 font-display text-[11px] font-bold text-primary">
+                              {initials}
+                            </span>
+                            <div className="min-w-0">
+                              <button
+                                type="button"
+                                className="block max-w-[230px] truncate text-left text-sm font-semibold text-foreground hover:text-primary"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  navigate(`/leads/${lead.id}`);
+                                }}
+                              >
+                                {lead.name}
+                              </button>
+                              {companyDiffers && (
+                                <p className="max-w-[230px] truncate text-[11px] text-muted-foreground">
+                                  {lead.company_name}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </td>
-                    <td className="px-4 py-3 text-muted-foreground">{lead.email}</td>
-                    <td className="px-4 py-3 text-muted-foreground">{lead.company_name || "—"}</td>
-                    <td className="px-4 py-3 text-muted-foreground" onClick={(e) => e.stopPropagation()}>
-                      <InlineEditableCell
-                        value={lead.phone}
-                        type="phone"
-                        editable={canManageLead}
-                        onSave={(value) => updateLead.mutateAsync({ leadId: lead.id, updates: { phone: value } })}
-                      />
+                    <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="text-xs font-medium text-foreground whitespace-nowrap">
+                          <InlineEditableCell
+                            value={lead.phone}
+                            type="phone"
+                            editable={canManageLead}
+                            onSave={(value) => updateLead.mutateAsync({ leadId: lead.id, updates: { phone: value } })}
+                          />
+                        </div>
+                        <p className="max-w-[210px] truncate text-[11px] text-muted-foreground">
+                          {lead.email || "—"}
+                        </p>
+                      </div>
                     </td>
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                       {canManageLead ? (
@@ -1285,13 +1310,13 @@ const LeadsPage = () => {
                     <td className="px-4 py-3 whitespace-nowrap">
                       <LeadTimerBadge lead={lead} compact />
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                    <td className="px-4 py-3 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                       {lead.status === "new_lead" && canUserAcceptOrRejectNewLead(lead, profile?.id).allowed ? (
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center justify-end gap-1">
                           <Button
                             type="button"
                             size="sm"
-                            className="h-7 rounded-md bg-emerald-600 px-2.5 text-[11px] font-medium text-white hover:bg-emerald-500 whitespace-nowrap"
+                            className="h-7 rounded-md bg-[#2563EB] px-2.5 text-[11px] font-medium text-white hover:bg-[#1D4ED8] whitespace-nowrap"
                             onClick={() => updateLead.mutate({ leadId: lead.id, updates: { status: "accepted" as any } })}
                           >
                             Accept
@@ -1334,7 +1359,7 @@ const LeadsPage = () => {
                           Upload Proof
                         </Button>
                       ) : lead.status === "contacted" && canManageLead ? (
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center justify-end gap-1">
                           <Button
                             type="button"
                             size="sm"
@@ -1366,73 +1391,38 @@ const LeadsPage = () => {
                             </DropdownMenuContent>
                           </DropdownMenu>
                         </div>
+                      ) : lead.status === "in_progress" && canManageLead ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 rounded-md border-indigo-500/40 px-2.5 text-[11px] font-medium text-indigo-600 hover:bg-indigo-500/10 dark:text-indigo-400 whitespace-nowrap"
+                          onClick={() =>
+                            updateLead.mutate({
+                              leadId: lead.id,
+                              updates: {
+                                status: "meeting_booked" as any,
+                                moved_to_meeting: true,
+                                moved_to_meeting_at: new Date().toISOString(),
+                              },
+                            })
+                          }
+                        >
+                          Book Meeting
+                        </Button>
+                      ) : lead.status === "meeting_booked" && canManageLead ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-7 rounded-md bg-emerald-600 px-2.5 text-[11px] font-medium text-white hover:bg-emerald-500 whitespace-nowrap"
+                          onClick={() => setPendingWonLead(lead)}
+                        >
+                          Lead Won
+                        </Button>
                       ) : (
                         <span className="text-xs text-muted-foreground/50">—</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {pdfCount > 0 ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
-                          <FileText className="h-3 w-3" /> {pdfCount}
-                        </span>
-                      ) : (
-                        <span className="text-xs text-muted-foreground/60">—</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground" onClick={(e) => e.stopPropagation()}>
-                      {isOwnerOrAdmin ? (
-                        <Select
-                          value={lead.assigned_to || "unassigned"}
-                          disabled={updateLead.isPending}
-                          onValueChange={async (v) => {
-                            const nextAssignee = v === "unassigned" ? null : v;
-                            if (nextAssignee === (lead.assigned_to || null)) return;
-                            await updateLead.mutateAsync({
-                              leadId: lead.id,
-                              updates: { assigned_to: nextAssignee },
-                            });
-                            const member = teamMembers.find((m) => m.id === nextAssignee);
-                            logActivity({
-                              entity: "lead",
-                              entityId: lead.id,
-                              action: "assigned",
-                              metadata: { name: lead.name, to: member?.name || "Unassigned" },
-                            });
-                            void supabase.from("lead_activities").insert({
-                              lead_id: lead.id,
-                              type: "funnel",
-                              content: nextAssignee ? `Assigned to ${member?.name || "member"}` : "Lead unassigned",
-                              created_by: profile?.id || null,
-                            });
-                            if (nextAssignee) {
-                              notifyLeadAssignmentInApp({
-                                leadName: lead.name,
-                                assignedToId: nextAssignee,
-                                assignedToName: member?.name,
-                              });
-                              notifyLeadAssigned({
-                                leadName: lead.name,
-                                assignedToId: nextAssignee,
-                                assignedToName: member?.name,
-                              });
-                            }
-                          }}
-                        >
-                          <SelectTrigger className="h-8 w-40 border-border bg-muted/30 text-xs text-foreground">
-                            <SelectValue>{assignedName}</SelectValue>
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="unassigned">Unassigned</SelectItem>
-                            {teamMembers.map((m) => (
-                              <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      ) : (
-                        assignedName
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-muted-foreground">{lead.created_at ? new Date(lead.created_at).toLocaleDateString() : "—"}</td>
                     {customFieldDefs.map((def) => (
                       <td key={def.id} className="px-4 py-3 text-muted-foreground" onClick={(e) => e.stopPropagation()}>
                         <CustomFieldTableCell

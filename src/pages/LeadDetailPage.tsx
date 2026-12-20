@@ -61,8 +61,8 @@ const FUNNEL_STAGES = [
   { key: "accepted", label: "Accepted" },
   { key: "contacted", label: "Contacted" },
   { key: "in_progress", label: "In Progress" },
+  { key: "meeting_booked", label: "Meeting" },
   { key: "lead_won", label: "Lead Won" },
-  { key: "meeting", label: "Meeting" },
   { key: "client", label: "Client" },
 ] as const;
 
@@ -72,8 +72,8 @@ function getCurrentFunnelStepIndex(lead: {
   converted_client_id?: string | null;
 }): number {
   if (lead.converted_client_id) return 6;
-  if (lead.moved_to_meeting) return 5;
-  if (lead.status === "lead_won") return 4;
+  if (lead.status === "lead_won") return 5;
+  if (lead.status === "meeting_booked" || lead.moved_to_meeting) return 4;
   if (lead.status === "in_progress") return 3;
   if (lead.status === "contacted") return 2;
   if (lead.status === "accepted") return 1;
@@ -575,30 +575,60 @@ const LeadDetailPage = () => {
             </>
           )}
           {lead.status === "in_progress" && canManageLead && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5 text-xs whitespace-nowrap"
+                onClick={() => setEvidenceMode("schedule_followup")}
+              >
+                <Clock className="h-3.5 w-3.5 text-primary" /> Follow-up Timer
+              </Button>
+              <Button
+                size="sm"
+                className="h-8 gap-1.5 bg-[#2563EB] text-xs text-white whitespace-nowrap hover:bg-[#1D4ED8]"
+                disabled={updateLead.isPending}
+                onClick={() =>
+                  updateLead.mutate({
+                    status: "meeting_booked",
+                    moved_to_meeting: true,
+                    moved_to_meeting_at: new Date().toISOString(),
+                  })
+                }
+              >
+                <CalendarCheck className="h-3.5 w-3.5" /> Book Meeting
+              </Button>
+            </>
+          )}
+          {lead.status === "meeting_booked" && canManageLead && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5 text-xs whitespace-nowrap"
+                onClick={() => navigate("/meetings")}
+              >
+                <CalendarCheck className="h-3.5 w-3.5 text-primary" /> Meetings Tab
+              </Button>
+              <Button
+                size="sm"
+                className="h-8 gap-1.5 bg-emerald-600 text-xs text-white whitespace-nowrap hover:bg-emerald-500"
+                disabled={updateLead.isPending}
+                onClick={() => setQualDialogMode("won")}
+              >
+                <Check className="h-3.5 w-3.5" /> Mark Lead Won
+              </Button>
+            </>
+          )}
+          {lead.status === "lead_won" && (
             <Button
               variant="outline"
               size="sm"
               className="h-8 gap-1.5 text-xs whitespace-nowrap"
-              onClick={() => setEvidenceMode("schedule_followup")}
+              onClick={() => navigate("/meetings")}
             >
-              <Clock className="h-3.5 w-3.5 text-primary" /> Follow-up Timer
+              <CalendarCheck className="h-3.5 w-3.5 text-primary" /> In Meeting Tab
             </Button>
-          )}
-          {lead.status === "lead_won" && (
-            lead.moved_to_meeting ? (
-              <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs whitespace-nowrap" onClick={() => navigate("/meetings")}>
-                <CalendarCheck className="h-3.5 w-3.5 text-primary" /> In Meeting Tab
-              </Button>
-            ) : canManageLead ? (
-              <Button
-                size="sm"
-                className="h-8 gap-1.5 text-xs whitespace-nowrap"
-                disabled={updateLead.isPending}
-                onClick={() => updateLead.mutate({ moved_to_meeting: true, moved_to_meeting_at: new Date().toISOString() })}
-              >
-                <CalendarCheck className="h-3.5 w-3.5" /> Move to Meeting
-              </Button>
-            ) : null
           )}
           {canManageLead && lead.status === "new_lead" && (
             <Button

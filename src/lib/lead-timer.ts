@@ -51,6 +51,19 @@ function parseIsoMs(value?: string | null): number | null {
 export function computeLeadStageTimer(lead: LeadTimerInput, nowMs: number = Date.now()): LeadTimerResult {
   const status = lead.status || "new_lead";
 
+  if (status === "meeting_booked") {
+    return {
+      schedulerKey: "closed",
+      schedulerLabel: "Meeting Booked",
+      badgeText: "Meeting Booked",
+      tone: "emerald",
+      isOverdue: false,
+      isDueToday: false,
+      deadlineMs: null,
+      remainingMs: null,
+    };
+  }
+
   if (status === "lead_won" || status === "lead_lost" || status === "rejected") {
     return {
       schedulerKey: "closed",

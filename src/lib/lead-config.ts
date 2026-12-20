@@ -3,6 +3,7 @@ export type LeadStatusKey =
   | "accepted"
   | "contacted"
   | "in_progress"
+  | "meeting_booked"
   | "lead_won"
   | "rejected"
   | "lead_lost";
@@ -28,6 +29,7 @@ export const LEAD_STATUS_CONFIG: Record<LeadStatusKey, { label: string; color: s
   accepted: { label: "Accepted", color: "bg-emerald-500/20 text-emerald-500 border border-emerald-500/30" },
   contacted: { label: "Contacted", color: "bg-sky-500/20 text-sky-500 border border-sky-500/30" },
   in_progress: { label: "In Progress", color: "bg-warning/20 text-warning" },
+  meeting_booked: { label: "Meeting Booked", color: "bg-indigo-500/20 text-indigo-500 border border-indigo-500/30" },
   lead_won: { label: "Lead Won", color: "bg-success/20 text-success" },
   rejected: { label: "Rejected Leads", color: "bg-red-500/20 text-red-500 border border-red-500/30" },
   lead_lost: { label: "Lead Lost", color: "bg-destructive/20 text-destructive" },
@@ -49,6 +51,7 @@ export const LEAD_STATUS_TABS: { key: "all" | LeadStatusKey; label: string }[] =
   { key: "accepted", label: "Accepted" },
   { key: "contacted", label: "Contacted" },
   { key: "in_progress", label: "In Progress" },
+  { key: "meeting_booked", label: "Meeting Booked" },
   { key: "lead_won", label: "Lead Won" },
   { key: "lead_lost", label: "Lead Lost" },
 ];

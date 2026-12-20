@@ -616,6 +616,19 @@ const MeetingsPage = () => {
                           >
                             <UserCheck className="h-3.5 w-3.5 shrink-0" /> Client
                           </Button>
+                        ) : lead.status === "meeting_booked" && canManageRow ? (
+                          <Button
+                            size="sm"
+                            className="h-7 gap-1 bg-emerald-600 px-2.5 text-xs text-white whitespace-nowrap hover:bg-emerald-500"
+                            onClick={() =>
+                              updateMeetingLead.mutate({
+                                leadId: lead.id,
+                                updates: { status: "lead_won", moved_to_meeting: true },
+                              })
+                            }
+                          >
+                            <Check className="h-3.5 w-3.5 shrink-0" /> Lead Won
+                          </Button>
                         ) : canManageRow ? (
                           (() => {
                             const passedQual = hasPassedWonQualification(lead);
