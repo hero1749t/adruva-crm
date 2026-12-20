@@ -658,8 +658,24 @@ function escapeDriveQueryValue(val) {
   return String(val || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 }
 
-async function findOrCreateDriveFolder(accessToken, folderName, parentId = null) {
+async function findOrCreateDriveFolder(accessToken, folderName, parentId = null, existingFolderId = null) {
   const cleanName = sanitizeDriveSegment(folderName, "General");
+
+  // 1. Reuse explicitly persisted folder ID if it still exists and is not trashed
+  if (existingFolderId) {
+    const checkResp = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(existingFolderId)}?fields=id,name,trashed,webViewLink&supportsAllDrives=true`,
+      { headers: { Authorization: `Bearer ${accessToken}` } }
+    );
+    if (checkResp.ok) {
+      const checkData = await checkResp.json().catch(() => ({}));
+      if (checkData?.id && !checkData?.trashed) {
+        return { ...checkData, reused: true };
+      }
+    }
+  }
+
+  // 2. Strictly check Drive for an existing non-trashed folder with the same name under parentId
   const queryParts = [
     `name = '${escapeDriveQueryValue(cleanName)}'`,
     "mimeType = 'application/vnd.google-apps.folder'",
@@ -671,17 +687,20 @@ async function findOrCreateDriveFolder(accessToken, folderName, parentId = null)
     queryParts.push("'root' in parents");
   }
 
-  const searchUrl = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(queryParts.join(" and "))}&fields=files(id,name,webViewLink)&pageSize=5&supportsAllDrives=true&includeItemsFromAllDrives=true`;
+  const searchUrl = `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(queryParts.join(" and "))}&orderBy=createdTime&fields=files(id,name,webViewLink)&pageSize=10&supportsAllDrives=true&includeItemsFromAllDrives=true`;
   const searchResp = await fetch(searchUrl, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
-  if (searchResp.ok) {
-    const searchData = await searchResp.json().catch(() => ({}));
-    if (Array.isArray(searchData.files) && searchData.files.length > 0) {
-      return searchData.files[0];
-    }
+  if (!searchResp.ok) {
+    const searchErr = await searchResp.json().catch(() => ({}));
+    throw new Error(searchErr?.error?.message || `Could not verify existing Drive folder "${cleanName}" — aborted to avoid duplicates`);
+  }
+  const searchData = await searchResp.json().catch(() => ({}));
+  if (Array.isArray(searchData.files) && searchData.files.length > 0) {
+    return { ...searchData.files[0], reused: true };
   }
 
+  // 3. Only create when verified absent
   const metadata = {
     name: cleanName,
     mimeType: "application/vnd.google-apps.folder",
@@ -699,7 +718,7 @@ async function findOrCreateDriveFolder(accessToken, folderName, parentId = null)
   if (!createResp.ok || !created?.id) {
     throw new Error(created?.error?.message || `Failed to create Drive folder "${cleanName}"`);
   }
-  return created;
+  return { ...created, reused: false };
 }
 
 function buildFolderPlan(config, { entityType = "general", entityName = "", category = "general", status = "", priority = "", customFolderPath = "" }) {
@@ -1078,11 +1097,31 @@ async function handleDriveTestOrEnsureRoot(request, env, createFolders = false) 
     rootFolderUrl = createdRoot.webViewLink || `https://drive.google.com/drive/folders/${rootFolderId}`;
   }
 
+  const savedModuleFolderIds =
+    config && typeof config.moduleFolderIds === "object" && config.moduleFolderIds !== null
+      ? { ...config.moduleFolderIds }
+      : {};
   const createdModuleFolders = [];
+  let createdCount = 0;
+  let reusedCount = 0;
   if (createFolders) {
     for (const [moduleKey, folderLabel] of Object.entries(effectiveConfig.moduleFolders)) {
-      const f = await findOrCreateDriveFolder(accessToken, folderLabel, rootFolderId);
-      createdModuleFolders.push({ module: moduleKey, name: f.name, id: f.id, url: f.webViewLink });
+      const f = await findOrCreateDriveFolder(
+        accessToken,
+        folderLabel,
+        rootFolderId,
+        savedModuleFolderIds[moduleKey] || null
+      );
+      savedModuleFolderIds[moduleKey] = f.id;
+      if (f.reused) reusedCount += 1;
+      else createdCount += 1;
+      createdModuleFolders.push({
+        module: moduleKey,
+        name: f.name,
+        id: f.id,
+        url: f.webViewLink,
+        reused: Boolean(f.reused),
+      });
     }
   }
 
@@ -1093,6 +1132,7 @@ async function handleDriveTestOrEnsureRoot(request, env, createFolders = false) 
         config: {
           ...effectiveConfig,
           rootFolderId,
+          moduleFolderIds: savedModuleFolderIds,
         },
         updated_at: new Date().toISOString(),
       }),
@@ -1106,6 +1146,8 @@ async function handleDriveTestOrEnsureRoot(request, env, createFolders = false) 
     rootFolderName: effectiveConfig.rootFolderName,
     rootFolderUrl,
     moduleFolders: createdModuleFolders,
+    createdCount,
+    reusedCount,
   });
 }
 

@@ -282,9 +282,9 @@ export function GoogleDriveIntegrationCard() {
       queryClient.invalidateQueries({ queryKey: ["google-drive-integration-row"] });
       queryClient.invalidateQueries({ queryKey: ["drive-status"] });
       toast({
-        title: createModuleFolders ? "Drive folders created & synced" : "Google Drive connection verified",
-        description: data?.moduleFolders?.length
-          ? `Root + ${data.moduleFolders.length} module folders ready in Google Drive.`
+        title: createModuleFolders ? "Drive folders synced (no duplicates)" : "Google Drive connection verified",
+        description: createModuleFolders
+          ? `Created ${data?.createdCount ?? 0} new · Reused ${data?.reusedCount ?? 0} existing module folders.`
           : `Connected as ${data?.email || "Google Account"}.`,
       });
     },
@@ -595,7 +595,7 @@ export function GoogleDriveIntegrationCard() {
               ) : (
                 <FolderPlus className="h-3.5 w-3.5" />
               )}
-              Create Module Folders in Drive
+              Sync / Verify Module Folders in Drive
             </Button>
           )}
           <Button
