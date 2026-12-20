@@ -598,8 +598,14 @@ export function LeadContactCard({
           <div className="space-y-2">
             <Input
               value={editValue}
+              inputMode="tel"
               onChange={(e) => {
-                setEditValue(e.target.value);
+                const raw = e.target.value;
+                if (/[^0-9+\s\-().]/.test(raw) || raw.slice(1).includes("+")) {
+                  setValidationError("Phone number can only contain digits, spaces, '-', '()', and a leading '+'.");
+                  return;
+                }
+                setEditValue(raw);
                 setValidationError(null);
               }}
               placeholder="+91 98765 43210"

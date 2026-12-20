@@ -32,6 +32,15 @@ describe("contact-validation", () => {
     expect(badUae.valid).toBe(false);
   });
 
+  it("strictly rejects alphabetic characters and misplaced '+' in phone numbers", () => {
+    const withLetter = validateAndNormalizePhone("+91n95131 49887");
+    expect(withLetter.valid).toBe(false);
+    expect(withLetter.whatsappDigits).toBe("");
+
+    const withExtraPlus = validateAndNormalizePhone("+91+9513149887");
+    expect(withExtraPlus.valid).toBe(false);
+  });
+
   it("rejects malformed 11-12 digit numbers without a country prefix", () => {
     const eleven = validateAndNormalizePhone("98765432101");
     expect(eleven.valid).toBe(false);

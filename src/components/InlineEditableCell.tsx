@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { PropertyMultiSelect } from "@/components/PropertyMultiSelect";
+import { isValidEmailAddress, validateAndNormalizePhone } from "@/lib/contact-validation";
 
 type Option = {
   label: string;
@@ -48,17 +49,38 @@ export function InlineEditableCell({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<unknown>(Array.isArray(value) ? value : value ?? (type === "checkbox" ? false : ""));
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const startEditing = () => {
     setDraft(Array.isArray(value) ? value : value ?? (type === "checkbox" ? false : ""));
+    setError(null);
     setEditing(true);
   };
 
   const save = async () => {
     if (!onSave) return;
+    let valueToSave = draft;
+
+    if (type === "phone") {
+      const check = validateAndNormalizePhone(String(draft ?? ""));
+      if (!check.valid) {
+        setError(check.error || "Enter a valid phone number.");
+        return;
+      }
+      valueToSave = check.formatted;
+    } else if (type === "email") {
+      const trimmed = String(draft ?? "").trim();
+      if (trimmed && !isValidEmailAddress(trimmed)) {
+        setError("Enter a valid email address.");
+        return;
+      }
+      valueToSave = trimmed;
+    }
+
+    setError(null);
     setSaving(true);
     try {
-      await onSave(draft);
+      await onSave(valueToSave);
       setEditing(false);
     } finally {
       setSaving(false);
@@ -67,41 +89,86 @@ export function InlineEditableCell({
 
   if (editing && editable) {
     return (
-      <div className={`flex items-center gap-1 ${className || ""}`} onClick={(e) => e.stopPropagation()}>
-        {type === "select" ? (
-          <Select value={String(draft || "")} onValueChange={(next) => setDraft(next)}>
-            <SelectTrigger className="h-8 min-w-[120px]"><SelectValue placeholder={placeholder || "Select"} /></SelectTrigger>
-            <SelectContent>
-              {options.map((option) => (
-                <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        ) : type === "multi_select" ? (
-          <div className="min-w-[180px]">
-            <PropertyMultiSelect
-              options={options}
-              value={Array.isArray(draft) ? (draft as string[]) : []}
-              onChange={(next) => setDraft(next)}
-              placeholder={placeholder || "Select"}
+      <div className={`space-y-1 ${className || ""}`} onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-1">
+          {type === "select" ? (
+            <Select value={String(draft || "")} onValueChange={(next) => setDraft(next)}>
+              <SelectTrigger className="h-8 min-w-[120px]"><SelectValue placeholder={placeholder || "Select"} /></SelectTrigger>
+              <SelectContent>
+                {options.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : type === "multi_select" ? (
+            <div className="min-w-[180px]">
+              <PropertyMultiSelect
+                options={options}
+                value={Array.isArray(draft) ? (draft as string[]) : []}
+                onChange={(next) => setDraft(next)}
+                placeholder={placeholder || "Select"}
+              />
+            </div>
+          ) : type === "checkbox" ? (
+            <Checkbox checked={Boolean(draft)} onCheckedChange={(next) => setDraft(Boolean(next))} />
+          ) : (
+            <Input
+              type={
+                type === "number" || type === "currency"
+                  ? "number"
+                  : type === "date"
+                  ? "date"
+                  : type === "email"
+                  ? "email"
+                  : type === "phone"
+                  ? "tel"
+                  : "text"
+              }
+              inputMode={type === "phone" ? "tel" : undefined}
+              value={type === "checkbox" ? "" : String(draft ?? "")}
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (type === "phone") {
+                  // Block alphabetic characters & invalid symbols as the user types.
+                  if (/[^0-9+\s\-().]/.test(raw) || raw.slice(1).includes("+")) {
+                    setError("Digits only (optional leading +).");
+                    return;
+                  }
+                }
+                setError(null);
+                setDraft(raw);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  save();
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  setError(null);
+                  setEditing(false);
+                }
+              }}
+              className={`h-8 min-w-[130px] ${error ? "border-destructive focus-visible:ring-destructive" : ""}`}
             />
-          </div>
-        ) : type === "checkbox" ? (
-          <Checkbox checked={Boolean(draft)} onCheckedChange={(next) => setDraft(Boolean(next))} />
-        ) : (
-          <Input
-            type={type === "number" || type === "currency" ? "number" : type === "date" ? "date" : "text"}
-            value={type === "checkbox" ? "" : String(draft ?? "")}
-            onChange={(e) => setDraft(type === "number" || type === "currency" ? e.target.value : e.target.value)}
-            className="h-8 min-w-[120px]"
-          />
-        )}
-        <Button type="button" variant="ghost" size="icon" className="h-7 w-7" disabled={saving} onClick={save}>
-          <Check className="h-3.5 w-3.5 text-success" />
-        </Button>
-        <Button type="button" variant="ghost" size="icon" className="h-7 w-7" disabled={saving} onClick={() => setEditing(false)}>
-          <X className="h-3.5 w-3.5 text-destructive" />
-        </Button>
+          )}
+          <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0" disabled={saving} onClick={save}>
+            <Check className="h-3.5 w-3.5 text-success" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 shrink-0"
+            disabled={saving}
+            onClick={() => {
+              setError(null);
+              setEditing(false);
+            }}
+          >
+            <X className="h-3.5 w-3.5 text-destructive" />
+          </Button>
+        </div>
+        {error && <p className="text-[11px] font-medium text-destructive whitespace-normal">{error}</p>}
       </div>
     );
   }

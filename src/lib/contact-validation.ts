@@ -23,6 +23,28 @@ export function validateAndNormalizePhone(raw: string | null | undefined): Phone
     return { valid: false, formatted: "", digitsOnly: "", whatsappDigits: "", error: "Phone number is required." };
   }
 
+  // Strictly reject alphabetic letters or unexpected symbols (never silently strip them).
+  if (/[^0-9+\s\-().]/.test(input)) {
+    return {
+      valid: false,
+      formatted: input,
+      digitsOnly: input.replace(/\D/g, ""),
+      whatsappDigits: "",
+      error: "Phone number can only contain digits, spaces, '-', '()', and a leading '+'.",
+    };
+  }
+
+  // '+' is only valid as the very first character.
+  if (input.slice(1).includes("+")) {
+    return {
+      valid: false,
+      formatted: input,
+      digitsOnly: input.replace(/\D/g, ""),
+      whatsappDigits: "",
+      error: "'+' is only allowed at the beginning of the phone number.",
+    };
+  }
+
   const hasPlus = input.startsWith("+");
   const digits = input.replace(/\D/g, "");
 
