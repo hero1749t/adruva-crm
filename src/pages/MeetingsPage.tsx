@@ -45,7 +45,16 @@ import {
   Phone,
   Mail,
   MessageSquare,
+  MoreHorizontal,
+  SlidersHorizontal,
 } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -315,80 +324,112 @@ const MeetingsPage = () => {
             <CalendarCheck className="h-6 w-6 text-primary" /> Meeting
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {meetings.length} won lead{meetings.length !== 1 ? "s" : ""} moved to meeting with attached PDFs
+            {meetings.length} meeting{meetings.length !== 1 ? "s" : ""} booked · qualify, win, and convert to Client
           </p>
         </div>
-        <Button variant="outline" size="sm" className="gap-2 self-start" onClick={() => navigate("/leads")}>
+        <Button variant="outline" size="sm" className="gap-2 self-start whitespace-nowrap" onClick={() => navigate("/leads")}>
           <ArrowLeft className="h-4 w-4" /> Back to Leads
         </Button>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="relative w-full sm:w-64">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="relative w-full sm:w-72">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Search name, email, company..."
+            placeholder="Search meetings..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="h-9 border-border bg-muted/30 pl-9 text-sm"
           />
         </div>
-        <Select value={priorityFilter} onValueChange={setPriorityFilter}>
-          <SelectTrigger className="h-9 w-40 border-border bg-muted/30 text-sm">
-            <SelectValue placeholder="All Priority" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Priority</SelectItem>
-            <SelectItem value="unset">Unset</SelectItem>
-            {PRIORITY_TIER_OPTIONS.map((t) => (
-              <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {isOwner && (
-          <Select value={assignedFilter} onValueChange={setAssignedFilter}>
-            <SelectTrigger className="h-9 w-44 border-border bg-muted/30 text-sm">
-              <SelectValue placeholder="All Assigned" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Assigned</SelectItem>
-              <SelectItem value="unassigned">Unassigned</SelectItem>
-              {teamMembers.map((m) => (
-                <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button variant="outline" size="sm" className="h-9 gap-1.5 rounded-lg px-3 text-xs font-medium">
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              Filters
+              {(priorityFilter !== "all" || assignedFilter !== "all") && (
+                <span className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold text-primary-foreground">
+                  {(priorityFilter !== "all" ? 1 : 0) + (assignedFilter !== "all" ? 1 : 0)}
+                </span>
+              )}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-[280px] space-y-3 border-border bg-card p-3.5 shadow-xl">
+            <p className="text-xs font-semibold text-foreground">Filter Meetings</p>
+            <div className="space-y-1">
+              <label className="text-[11px] font-medium text-muted-foreground">Priority</label>
+              <Select value={priorityFilter} onValueChange={setPriorityFilter}>
+                <SelectTrigger className="h-8 border-border bg-muted/30 text-xs">
+                  <SelectValue placeholder="All Priority" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Priority</SelectItem>
+                  <SelectItem value="unset">Unset</SelectItem>
+                  {PRIORITY_TIER_OPTIONS.map((t) => (
+                    <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {isOwner && (
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium text-muted-foreground">Assigned Owner</label>
+                <Select value={assignedFilter} onValueChange={setAssignedFilter}>
+                  <SelectTrigger className="h-8 border-border bg-muted/30 text-xs">
+                    <SelectValue placeholder="All Assigned" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Assigned</SelectItem>
+                    <SelectItem value="unassigned">Unassigned</SelectItem>
+                    {teamMembers.map((m) => (
+                      <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+            {(priorityFilter !== "all" || assignedFilter !== "all") && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 w-full text-xs text-muted-foreground"
+                onClick={() => {
+                  setPriorityFilter("all");
+                  setAssignedFilter("all");
+                }}
+              >
+                Reset filters
+              </Button>
+            )}
+          </PopoverContent>
+        </Popover>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-border">
+      <div className="overflow-x-auto rounded-xl border border-border bg-card">
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-border bg-surface">
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Lead</th>
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Contact</th>
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Priority</th>
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Assigned To</th>
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Meeting Schedule</th>
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Meeting Notes</th>
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Qualification</th>
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">PDFs</th>
-              <th className="px-4 py-3 text-right font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Actions</th>
+            <tr className="border-b border-border bg-muted/30">
+              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground whitespace-nowrap">Lead</th>
+              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground whitespace-nowrap">Schedule</th>
+              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground whitespace-nowrap">Qualification</th>
+              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground whitespace-nowrap">Owner</th>
+              <th className="px-4 py-3 text-right font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground whitespace-nowrap">Action</th>
             </tr>
           </thead>
           <tbody>
             {isLoading ? (
               Array.from({ length: 4 }).map((_, i) => (
                 <tr key={i} className="border-b border-border/50">
-                  {Array.from({ length: 9 }).map((_, j) => (
-                    <td key={j} className="px-4 py-3"><div className="h-4 w-24 animate-pulse rounded bg-muted" /></td>
+                  {Array.from({ length: 5 }).map((_, j) => (
+                    <td key={j} className="px-4 py-3.5"><div className="h-4 w-24 animate-pulse rounded bg-muted" /></td>
                   ))}
                 </tr>
               ))
             ) : meetings.length === 0 ? (
               <tr>
-                <td colSpan={9} className="px-4 py-12 text-center text-muted-foreground">
-                  No leads in Meeting yet. Select "Lead Won" leads in the Leads tab and click "Move to Meeting".
+                <td colSpan={5} className="px-4 py-12 text-center text-muted-foreground">
+                  No meetings booked yet. Move an In Progress lead to Meeting Booked to see it here.
                 </td>
               </tr>
             ) : (
@@ -400,141 +441,84 @@ const MeetingsPage = () => {
                 const leadAttachments = attachmentsByLead[lead.id] || [];
                 const canManageRow = canEditMeetings || lead.assigned_to === profile?.id;
                 const assignedName = (lead as any).profiles?.name || "Unassigned";
+                const leadInitials = (lead.name || "L")
+                  .split(/\s+/)
+                  .filter(Boolean)
+                  .slice(0, 2)
+                  .map((w) => w[0]?.toUpperCase() || "")
+                  .join("");
+                const ownerInitials =
+                  assignedName !== "Unassigned"
+                    ? assignedName
+                        .split(/\s+/)
+                        .filter(Boolean)
+                        .slice(0, 2)
+                        .map((w: string) => w[0]?.toUpperCase() || "")
+                        .join("")
+                    : "—";
+                const gatesPassed = getLeadGateCount(lead);
+                const scoreTotal = lead.scorecard_total ?? 0;
+                const passedQual = hasPassedWonQualification(lead);
 
                 return (
-                  <tr key={lead.id} className="border-b border-border/50 hover:bg-primary/[0.03]">
-                    <td className="px-4 py-3">
-                      <button
-                        type="button"
-                        className="text-left font-medium text-foreground hover:text-primary"
-                        onClick={() => navigate(`/leads/${lead.id}`)}
-                      >
-                        {lead.name}
-                      </button>
-                      {lead.company_name && (
-                        <p className="text-xs text-muted-foreground">{lead.company_name}</p>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-xs text-muted-foreground">
-                      <div className="truncate max-w-[180px]">{lead.email}</div>
-                      <div className="whitespace-nowrap">{lead.phone}</div>
-                      <div className="mt-1.5 flex items-center gap-1.5">
-                        {buildTelHref(lead.phone) && (
-                          <a
-                            href={buildTelHref(lead.phone)!}
-                            title={`Call ${lead.phone}`}
-                            className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-emerald-500/30 bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20"
+                  <tr key={lead.id} className="border-b border-border/50 transition-colors hover:bg-muted/20">
+                    {/* 1. LEAD */}
+                    <td className="px-4 py-3.5">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/15 font-display text-xs font-bold text-primary">
+                          {leadInitials}
+                        </span>
+                        <div className="min-w-0">
+                          <button
+                            type="button"
+                            className="block max-w-[260px] truncate text-left text-sm font-semibold text-foreground hover:text-primary"
+                            onClick={() => navigate(`/leads/${lead.id}`)}
+                            title={lead.name}
                           >
-                            <Phone className="h-3 w-3" />
-                          </a>
-                        )}
-                        {buildWhatsAppHref(lead.phone) && (
-                          <a
-                            href={buildWhatsAppHref(lead.phone)!}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title={`WhatsApp ${lead.phone}`}
-                            className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-green-500/30 bg-green-500/10 text-green-500 hover:bg-green-500/20"
-                          >
-                            <MessageSquare className="h-3 w-3" />
-                          </a>
-                        )}
-                        {lead.email && (
-                          <a
-                            href={`mailto:${lead.email}`}
-                            title={`Email ${lead.email}`}
-                            className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-sky-500/30 bg-sky-500/10 text-sky-400 hover:bg-sky-500/20"
-                          >
-                            <Mail className="h-3 w-3" />
-                          </a>
-                        )}
+                            {lead.name}
+                          </button>
+                          <div className="mt-1 flex items-center gap-2">
+                            <span className="max-w-[180px] truncate text-[11px] text-muted-foreground">
+                              {lead.email || lead.phone || "—"}
+                            </span>
+                            <div className="flex shrink-0 items-center gap-1">
+                              {buildTelHref(lead.phone) && (
+                                <a
+                                  href={buildTelHref(lead.phone)!}
+                                  title={`Call ${lead.phone}`}
+                                  className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20 dark:text-emerald-400"
+                                >
+                                  <Phone className="h-2.5 w-2.5" />
+                                </a>
+                              )}
+                              {buildWhatsAppHref(lead.phone) && (
+                                <a
+                                  href={buildWhatsAppHref(lead.phone)!}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title={`WhatsApp ${lead.phone}`}
+                                  className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-green-500/30 bg-green-500/10 text-green-600 hover:bg-green-500/20 dark:text-green-400"
+                                >
+                                  <MessageSquare className="h-2.5 w-2.5" />
+                                </a>
+                              )}
+                              {lead.email && (
+                                <a
+                                  href={`mailto:${lead.email}`}
+                                  title={`Email ${lead.email}`}
+                                  className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-sky-500/30 bg-sky-500/10 text-sky-600 hover:bg-sky-500/20 dark:text-sky-400"
+                                >
+                                  <Mail className="h-2.5 w-2.5" />
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3">
-                      {canManageRow ? (
-                        <Select
-                          value={lead.priority_tier || "unset"}
-                          onValueChange={(v) => {
-                            if (v === "unset" || v === lead.priority_tier) return;
-                            setPendingPriorityChange({
-                              leadId: lead.id,
-                              leadName: lead.name,
-                              fromTier: lead.priority_tier,
-                              toTier: v as PriorityTier,
-                            });
-                          }}
-                        >
-                          <SelectTrigger
-                            className={cn(
-                              "h-7 w-[86px] border px-2 py-0.5 font-mono text-[10px] font-semibold",
-                              priorityConf?.color || "border-border bg-muted/40 text-muted-foreground"
-                            )}
-                          >
-                            <SelectValue>{lead.priority_tier || "—"}</SelectValue>
-                          </SelectTrigger>
-                          <SelectContent>
-                            {PRIORITY_TIER_OPTIONS.map((t) => (
-                              <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      ) : (
-                        <span
-                          className={cn(
-                            "inline-block rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold",
-                            priorityConf?.color || "border-border bg-muted/40 text-muted-foreground"
-                          )}
-                        >
-                          {lead.priority_tier || "—"}
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      {isOwner || can("meetings", "edit") ? (
-                        <Select
-                          value={lead.assigned_to || "unassigned"}
-                          onValueChange={async (v) => {
-                            const newAssignee = v === "unassigned" ? null : v;
-                            await updateMeetingLead.mutateAsync({
-                              leadId: lead.id,
-                              updates: { assigned_to: newAssignee },
-                            });
-                            const member = teamMembers.find((m) => m.id === newAssignee);
-                            logActivity({
-                              entity: "lead",
-                              entityId: lead.id,
-                              action: "assigned",
-                              metadata: { name: lead.name, to: member?.name || "Unassigned" },
-                            });
-                            if (newAssignee) {
-                              notifyLeadAssignmentInApp({
-                                leadName: lead.name,
-                                assignedToId: newAssignee,
-                                assignedToName: member?.name,
-                              });
-                              notifyLeadAssigned({
-                                leadName: lead.name,
-                                assignedToId: newAssignee,
-                                assignedToName: member?.name,
-                              });
-                            }
-                          }}
-                        >
-                          <SelectTrigger className="h-8 w-36 border-border bg-muted/30 text-xs">
-                            <SelectValue>{assignedName}</SelectValue>
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="unassigned">Unassigned</SelectItem>
-                            {teamMembers.map((m) => (
-                              <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">{assignedName}</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
+
+                    {/* 2. SCHEDULE */}
+                    <td className="px-4 py-3.5 whitespace-nowrap">
                       {canManageRow ? (
                         <MeetingSchedulePicker
                           value={lead.meeting_at}
@@ -551,67 +535,86 @@ const MeetingsPage = () => {
                         </span>
                       )}
                     </td>
-                    <td className="px-4 py-3 max-w-[220px]">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setNotesLead({
-                            id: lead.id,
-                            name: lead.name,
-                            notes: lead.meeting_notes || "",
-                            canEdit: canManageRow,
-                          });
-                          setNotesDraft(lead.meeting_notes || "");
-                        }}
-                        className="flex w-full items-start gap-1.5 rounded-md px-2 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground"
-                        title={lead.meeting_notes || "View / edit meeting notes"}
-                      >
-                        <StickyNote className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-                        <span className="line-clamp-2 break-words">
-                          {lead.meeting_notes || "Add meeting notes..."}
-                        </span>
-                      </button>
-                    </td>
-                    <td className="px-4 py-3">
-                      {(() => {
-                        const gatesPassed = getLeadGateCount(lead);
-                        const scoreTotal = lead.scorecard_total ?? 0;
-                        const passed = hasPassedWonQualification(lead);
-                        return (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={!canManageRow}
-                            className={cn(
-                              "h-7 gap-1.5 px-2.5 font-mono text-[10px] whitespace-nowrap",
-                              passed && "border-success/50 bg-success/10 text-success"
-                            )}
-                            onClick={() => setQualLead(lead)}
+
+                    {/* 3. QUALIFICATION + Notes & PDFs links */}
+                    <td className="px-4 py-3.5 whitespace-nowrap">
+                      <div className="flex flex-col gap-1.5">
+                        <button
+                          type="button"
+                          disabled={!canManageRow}
+                          onClick={() => setQualLead(lead)}
+                          className={cn(
+                            "inline-flex w-fit items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold transition-colors disabled:opacity-60",
+                            passedQual
+                              ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 hover:bg-emerald-500/25 dark:text-emerald-300"
+                              : "border-amber-500/40 bg-amber-500/15 text-amber-700 hover:bg-amber-500/25 dark:text-amber-300"
+                          )}
+                          title="Open 5-Gate & 21-Point Qualification Scorecard"
+                        >
+                          <ClipboardCheck className="h-3 w-3 shrink-0" />
+                          {gatesPassed}/5 · {scoreTotal}/21
+                        </button>
+                        <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-1 hover:text-foreground"
+                            onClick={() => {
+                              setNotesLead({
+                                id: lead.id,
+                                name: lead.name,
+                                notes: lead.meeting_notes || "",
+                                canEdit: canManageRow,
+                              });
+                              setNotesDraft(lead.meeting_notes || "");
+                            }}
                           >
-                            <ClipboardCheck className="h-3.5 w-3.5 shrink-0" />
-                            {gatesPassed}/5 · {scoreTotal}/21
-                          </Button>
-                        );
-                      })()}
+                            <StickyNote className="h-3 w-3" />
+                            <span>{lead.meeting_notes ? "Notes" : "Add note"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="inline-flex items-center gap-1 hover:text-foreground"
+                            onClick={() => setPdfLead({ id: lead.id, name: lead.name, canEdit: canManageRow })}
+                          >
+                            <FileText className="h-3 w-3" />
+                            <span>
+                              {leadAttachments.length} PDF{leadAttachments.length !== 1 ? "s" : ""}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
                     </td>
-                    <td className="px-4 py-3">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-7 gap-1.5 px-2.5 text-xs whitespace-nowrap"
-                        onClick={() => setPdfLead({ id: lead.id, name: lead.name, canEdit: canManageRow })}
-                      >
-                        <FileText className="h-3.5 w-3.5 shrink-0 text-primary" />
-                        {leadAttachments.length} PDF{leadAttachments.length !== 1 ? "s" : ""}
-                      </Button>
+
+                    {/* 4. OWNER + Priority Chip */}
+                    <td className="px-4 py-3.5 whitespace-nowrap">
+                      <div className="flex items-center gap-2">
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-border bg-muted text-[10px] font-semibold text-foreground">
+                          {ownerInitials}
+                        </span>
+                        <span className="max-w-[120px] truncate text-xs font-medium text-foreground">
+                          {assignedName}
+                        </span>
+                        {lead.priority_tier && (
+                          <span
+                            className={cn(
+                              "rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold",
+                              priorityConf?.color || "border-border bg-muted text-muted-foreground"
+                            )}
+                          >
+                            {lead.priority_tier}
+                          </span>
+                        )}
+                      </div>
                     </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="flex flex-nowrap items-center justify-end gap-1.5">
+
+                    {/* 5. ACTION */}
+                    <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                      <div className="flex items-center justify-end gap-1.5">
                         {lead.converted_client_id ? (
                           <Button
                             variant="outline"
                             size="sm"
-                            className="h-7 gap-1 border-success/40 bg-success/10 px-2.5 text-xs whitespace-nowrap text-success"
+                            className="h-8 gap-1 border-emerald-500/40 bg-emerald-500/10 px-3 text-xs text-emerald-700 whitespace-nowrap dark:text-emerald-300"
                             onClick={() => navigate(`/clients/${lead.converted_client_id}`)}
                           >
                             <UserCheck className="h-3.5 w-3.5 shrink-0" /> Client
@@ -619,7 +622,7 @@ const MeetingsPage = () => {
                         ) : lead.status === "meeting_booked" && canManageRow ? (
                           <Button
                             size="sm"
-                            className="h-7 gap-1 bg-emerald-600 px-2.5 text-xs text-white whitespace-nowrap hover:bg-emerald-500"
+                            className="h-8 gap-1 bg-emerald-600 px-3 text-xs text-white whitespace-nowrap hover:bg-emerald-500"
                             onClick={() =>
                               updateMeetingLead.mutate({
                                 leadId: lead.id,
@@ -630,51 +633,76 @@ const MeetingsPage = () => {
                             <Check className="h-3.5 w-3.5 shrink-0" /> Lead Won
                           </Button>
                         ) : canManageRow ? (
-                          (() => {
-                            const passedQual = hasPassedWonQualification(lead);
-                            return (
-                              <Button
-                                size="sm"
-                                disabled={!passedQual}
-                                title={
-                                  passedQual
-                                    ? "Convert qualified lead to Client"
-                                    : "Complete 5/5 Gates & >= 12/21 Score before converting to Client"
-                                }
-                                className="h-7 gap-1 px-2.5 text-xs whitespace-nowrap"
-                                onClick={() => setConvertLead(lead)}
-                              >
-                                <UserCheck className="h-3.5 w-3.5 shrink-0" /> Convert
-                              </Button>
-                            );
-                          })()
-                        ) : null}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="h-7 gap-1 px-2 text-xs whitespace-nowrap"
-                          onClick={() => navigate(`/leads/${lead.id}`)}
-                        >
-                          <ExternalLink className="h-3.5 w-3.5 shrink-0" /> Open
-                        </Button>
-                        {canManageRow && (
                           <Button
-                            variant="ghost"
                             size="sm"
-                            className="h-7 px-2 text-xs whitespace-nowrap text-destructive hover:bg-destructive/10"
-                            onClick={() =>
-                              setLostLead({
-                                id: lead.id,
-                                name: lead.name,
-                                status: lead.status,
-                                assigned_to: lead.assigned_to,
-                                scorecard_total: lead.scorecard_total,
-                              })
+                            disabled={!passedQual}
+                            title={
+                              passedQual
+                                ? "Convert qualified lead to Client"
+                                : "Complete 5/5 Gates & >= 12/21 Score before converting to Client"
                             }
+                            className="h-8 gap-1 bg-[#2563EB] px-3 text-xs text-white whitespace-nowrap hover:bg-[#1D4ED8]"
+                            onClick={() => setConvertLead(lead)}
                           >
-                            Lost
+                            <UserCheck className="h-3.5 w-3.5 shrink-0" /> Convert
                           </Button>
-                        )}
+                        ) : null}
+
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                              aria-label="More meeting actions"
+                            >
+                              <MoreHorizontal className="h-4 w-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="w-44">
+                            <DropdownMenuItem onClick={() => navigate(`/leads/${lead.id}`)}>
+                              <ExternalLink className="mr-2 h-3.5 w-3.5" /> Open Lead
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={() => {
+                                setNotesLead({
+                                  id: lead.id,
+                                  name: lead.name,
+                                  notes: lead.meeting_notes || "",
+                                  canEdit: canManageRow,
+                                });
+                                setNotesDraft(lead.meeting_notes || "");
+                              }}
+                            >
+                              <StickyNote className="mr-2 h-3.5 w-3.5" /> Meeting Notes
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={() => setPdfLead({ id: lead.id, name: lead.name, canEdit: canManageRow })}
+                            >
+                              <FileText className="mr-2 h-3.5 w-3.5" /> View PDFs
+                            </DropdownMenuItem>
+                            {canManageRow && (
+                              <>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  className="text-destructive focus:text-destructive"
+                                  onClick={() =>
+                                    setLostLead({
+                                      id: lead.id,
+                                      name: lead.name,
+                                      status: lead.status,
+                                      assigned_to: lead.assigned_to,
+                                      scorecard_total: lead.scorecard_total,
+                                    })
+                                  }
+                                >
+                                  <X className="mr-2 h-3.5 w-3.5" /> Mark Lead Lost
+                                </DropdownMenuItem>
+                              </>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </div>
                     </td>
                   </tr>
