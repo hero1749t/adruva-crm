@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import {
   DndContext,
   DragOverlay,
@@ -27,13 +27,26 @@ import {
   isSameMonth,
   isSameDay,
   parseISO,
+  setMonth,
+  setYear,
+  getMonth,
+  getYear,
 } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import NewTaskDialog from "@/components/NewTaskDialog";
+import TaskDetailDrawer from "@/components/TaskDetailDrawer";
 import { priorityConfig, type CalendarTask } from "@/components/calendar/calendar-config";
 import MonthView from "@/components/calendar/MonthView";
 import WeekView from "@/components/calendar/WeekView";
@@ -44,10 +57,16 @@ import { runPaymentAutomationSweep } from "@/lib/payment-automation";
 
 type ViewMode = "month" | "week" | "day";
 
+const MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
 const CalendarPage = () => {
   const [currentDate, setCurrentDate] = useState(new Date());
   const [viewMode, setViewMode] = useState<ViewMode>("month");
   const [newTaskDate, setNewTaskDate] = useState<Date | null>(null);
+  const [selectedTask, setSelectedTask] = useState<CalendarTask | null>(null);
   const [activeTask, setActiveTask] = useState<CalendarTask | null>(null);
   const { profile } = useAuth();
   const { toast } = useToast();
@@ -88,7 +107,7 @@ const CalendarPage = () => {
     queryFn: async () => {
       let query = supabase
         .from("tasks")
-        .select("*, clients!tasks_client_id_fkey(client_name, company_name), profiles!tasks_assigned_to_fkey(name)")
+        .select("*, clients!tasks_client_id_fkey(client_name, company_name), leads!tasks_lead_id_fkey(id, name, company_name), profiles!tasks_assigned_to_fkey(name)")
         .gte("deadline", queryRange.start.toISOString())
         .lte("deadline", queryRange.end.toISOString())
         .order("deadline");
@@ -223,6 +242,11 @@ const CalendarPage = () => {
   };
   const goToday = () => setCurrentDate(new Date());
 
+  const yearOptions = useMemo(() => {
+    const base = new Date().getFullYear();
+    return Array.from({ length: 11 }, (_, i) => base - 5 + i);
+  }, []);
+
   const headerLabel = useMemo(() => {
     if (viewMode === "month") return format(currentDate, "MMMM yyyy");
     if (viewMode === "week")
@@ -234,60 +258,117 @@ const CalendarPage = () => {
     viewMode === "month" ? "this month" : viewMode === "week" ? "this week" : "today";
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
+    <div className="space-y-4">
+      {/* Unified Header */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="font-display text-3xl font-bold tracking-tight text-foreground">
+          <h1 className="font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
             Calendar
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-0.5 text-xs text-muted-foreground">
             {visibleTasks.length} task{visibleTasks.length !== 1 ? "s" : ""} {statsLabel} · {completedCount} done · {overdueCount} overdue
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <div className="flex rounded-lg border border-border bg-surface p-0.5">
-            {(["month", "week", "day"] as ViewMode[]).map((mode) => (
-              <button
-                key={mode}
-                onClick={() => setViewMode(mode)}
-                className={cn(
-                  "rounded-md px-3 py-1 text-xs font-medium capitalize transition-colors",
-                  viewMode === mode
-                    ? "bg-primary text-primary-foreground"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                {mode}
-              </button>
-            ))}
-          </div>
-
-          <Button variant="outline" size="sm" onClick={goToday}>
-            Today
+        {canCreate && (
+          <Button
+            size="sm"
+            className="h-9 gap-1.5 self-start bg-[#2563EB] px-3.5 text-xs font-medium text-white hover:bg-[#1D4ED8] sm:self-auto"
+            onClick={() => setNewTaskDate(currentDate)}
+          >
+            <Plus className="h-3.5 w-3.5" /> New Task
           </Button>
-          <Button variant="outline" size="icon" className="h-8 w-8" onClick={goBack}>
-            <ChevronLeft className="h-4 w-4" />
-          </Button>
-          <span className="min-w-[200px] text-center font-display text-lg font-semibold text-foreground">
-            {headerLabel}
-          </span>
-          <Button variant="outline" size="icon" className="h-8 w-8" onClick={goForward}>
-            <ChevronRight className="h-4 w-4" />
-          </Button>
-        </div>
+        )}
       </div>
 
-      {/* Priority legend */}
-      <div className="flex items-center gap-4">
-        {Object.entries(priorityConfig).map(([key, conf]) => (
-          <div key={key} className="flex items-center gap-1.5">
-            <span className={cn("h-2.5 w-2.5 rounded-full", conf.dot)} />
-            <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-              {conf.label}
-            </span>
+      {/* Unified Toolbar: Date Nav · Quick Jump · Priority Legend · View Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-3 py-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button variant="outline" size="icon" className="h-8 w-8 rounded-lg" onClick={goBack} aria-label="Previous">
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+          <span className="min-w-[140px] px-1.5 text-center font-display text-sm font-semibold text-foreground sm:text-base">
+            {headerLabel}
+          </span>
+          <Button variant="outline" size="icon" className="h-8 w-8 rounded-lg" onClick={goForward} aria-label="Next">
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+          <Button variant="ghost" size="sm" className="ml-0.5 h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground" onClick={goToday}>
+            Today
+          </Button>
+
+          <div className="ml-1 flex items-center gap-1.5 border-l border-border pl-2">
+            <Select
+              value={String(getMonth(currentDate))}
+              onValueChange={(v) => setCurrentDate((prev) => setMonth(prev, Number(v)))}
+            >
+              <SelectTrigger className="h-8 w-[108px] border-border bg-muted/30 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {MONTHS.map((m, idx) => (
+                  <SelectItem key={m} value={String(idx)}>
+                    {m}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Select
+              value={String(getYear(currentDate))}
+              onValueChange={(v) => setCurrentDate((prev) => setYear(prev, Number(v)))}
+            >
+              <SelectTrigger className="h-8 w-[82px] border-border bg-muted/30 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {yearOptions.map((y) => (
+                  <SelectItem key={y} value={String(y)}>
+                    {y}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Input
+              type="date"
+              aria-label="Jump to date"
+              value={format(currentDate, "yyyy-MM-dd")}
+              onChange={(e) => {
+                if (!e.target.value) return;
+                const parsed = parseISO(e.target.value);
+                if (!Number.isNaN(parsed.getTime())) setCurrentDate(parsed);
+              }}
+              className="h-8 w-[134px] border-border bg-muted/30 px-2 text-xs [color-scheme:dark] [.light_&]:[color-scheme:light]"
+            />
           </div>
-        ))}
+        </div>
+
+        <div className="hidden items-center gap-3 md:flex">
+          {Object.entries(priorityConfig).map(([key, conf]) => (
+            <div key={key} className="flex items-center gap-1.5">
+              <span className={cn("h-2 w-2 rounded-full", conf.dot)} />
+              <span className="text-[11px] font-medium text-muted-foreground">
+                {conf.label}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <div className="flex rounded-lg border border-border bg-muted/30 p-0.5">
+          {(["month", "week", "day"] as ViewMode[]).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              onClick={() => setViewMode(mode)}
+              className={cn(
+                "rounded-md px-3 py-1 text-xs font-medium capitalize transition-colors",
+                viewMode === mode
+                  ? "bg-[#2563EB] text-white shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {mode}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Views with DnD */}
@@ -300,6 +381,7 @@ const CalendarPage = () => {
             canDrag={canCreate}
             onDayClick={handleDayClick}
             onDayDoubleClick={openDayView}
+            onTaskClick={setSelectedTask}
           />
         )}
         {viewMode === "week" && (
@@ -310,6 +392,7 @@ const CalendarPage = () => {
             canDrag={canCreate}
             onDayClick={handleDayClick}
             onDayDoubleClick={openDayView}
+            onTaskClick={setSelectedTask}
           />
         )}
         {viewMode === "day" && (
@@ -319,6 +402,7 @@ const CalendarPage = () => {
             canCreate={canCreate}
             canDrag={canCreate}
             onHourClick={(d) => { if (canCreate) setNewTaskDate(d); }}
+            onTaskClick={setSelectedTask}
           />
         )}
 
@@ -338,6 +422,12 @@ const CalendarPage = () => {
           defaultDate={newTaskDate}
         />
       )}
+
+      <TaskDetailDrawer
+        task={selectedTask}
+        open={!!selectedTask}
+        onOpenChange={(open) => { if (!open) setSelectedTask(null); }}
+      />
     </div>
   );
 };

@@ -620,17 +620,11 @@ const LeadDetailPage = () => {
               <CalendarCheck className="h-3.5 w-3.5 text-primary" /> In Meeting Tab
             </Button>
           )}
-          {canManageLead && lead.status === "new_lead" && (
+          {lead.status === "new_lead" && canUserAcceptOrRejectNewLead(lead, profile?.id).allowed && (
             <Button
               variant="outline"
               size="sm"
               className="h-8 gap-1.5 border-red-500/40 bg-red-500/10 text-xs whitespace-nowrap text-red-500 hover:bg-red-500/20 hover:text-red-400"
-              disabled={!canUserAcceptOrRejectNewLead(lead, profile?.id).allowed}
-              title={
-                !canUserAcceptOrRejectNewLead(lead, profile?.id).allowed
-                  ? canUserAcceptOrRejectNewLead(lead, profile?.id).reason
-                  : undefined
-              }
               onClick={() => setRejectDialogOpen(true)}
             >
               <UserX className="h-3.5 w-3.5" /> Reject
@@ -1051,87 +1045,6 @@ const LeadDetailPage = () => {
               );
             })()}
           </div>
-
-          {/* Lead Tasks & Call Assignments — only renders when active in Contacted/In Progress or if tasks exist */}
-          {(leadTasks.length > 0 || (canManageLead && (lead.status === "contacted" || lead.status === "in_progress"))) && (
-            <div className="rounded-xl border border-border bg-card p-4 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <ListTodo className="h-3.5 w-3.5 text-primary" />
-                  <h2 className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">
-                    Follow-ups & Calls {leadTasks.length > 0 ? `(${leadTasks.length})` : ""}
-                  </h2>
-                </div>
-                {canManageLead && (lead.status === "contacted" || lead.status === "in_progress") && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-7 gap-1 px-2.5 text-xs whitespace-nowrap"
-                    onClick={() => setLeadTaskDialogOpen(true)}
-                  >
-                    <Plus className="h-3.5 w-3.5" /> Create Task
-                  </Button>
-                )}
-              </div>
-              {leadTasks.length > 0 && (
-                <div className="space-y-2">
-                  {leadTasks.map((t: any) => {
-                    const isDone = t.status === "completed";
-                    return (
-                      <div
-                        key={t.id}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-xs"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
-                            <span className="rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-[9px] uppercase whitespace-nowrap text-sky-400">
-                              {String(t.task_type || "general").replace("_", " ")}
-                            </span>
-                            <span className={cn("font-medium truncate", isDone && "line-through text-muted-foreground")}>
-                              {t.task_title}
-                            </span>
-                          </div>
-                          <p className="mt-0.5 text-[11px] text-muted-foreground">
-                            {t.profiles?.name || "Unassigned"} · Due{" "}
-                            {t.deadline ? new Date(t.deadline).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "—"}
-                          </p>
-                        </div>
-                        {canManageLead && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant={isDone ? "outline" : "ghost"}
-                            className="h-7 gap-1 px-2 text-[11px] whitespace-nowrap"
-                            onClick={async () => {
-                              const nextStatus = isDone ? "pending" : "completed";
-                              const { error } = await supabase
-                                .from("tasks")
-                                .update({
-                                  status: nextStatus as any,
-                                  completed_at: nextStatus === "completed" ? new Date().toISOString() : null,
-                                })
-                                .eq("id", t.id);
-                              if (error) {
-                                toast({ title: "Task update failed", description: error.message, variant: "destructive" });
-                                return;
-                              }
-                              queryClient.invalidateQueries({ queryKey: ["lead-tasks", id] });
-                              queryClient.invalidateQueries({ queryKey: ["tasks"] });
-                              toast({ title: nextStatus === "completed" ? "Task completed" : "Task reopened" });
-                            }}
-                          >
-                            <CheckCircle2 className={cn("h-3.5 w-3.5", isDone ? "text-success" : "text-muted-foreground")} />
-                            {isDone ? "Done" : "Complete"}
-                          </Button>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
 
           {/* Custom Fields */}
           <CustomFieldsSection entityType="lead" entityId={id!} />

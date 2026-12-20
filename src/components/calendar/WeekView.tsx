@@ -19,6 +19,7 @@ interface WeekViewProps {
   canDrag: boolean;
   onDayClick: (day: Date) => void;
   onDayDoubleClick?: (day: Date) => void;
+  onTaskClick?: (task: CalendarTask) => void;
 }
 
 const DroppableWeekDay = ({
@@ -31,6 +32,7 @@ const DroppableWeekDay = ({
   canDrag,
   onDayClick,
   onDayDoubleClick,
+  onTaskClick,
 }: {
   dateKey: string;
   day: Date;
@@ -41,6 +43,7 @@ const DroppableWeekDay = ({
   canDrag: boolean;
   onDayClick: (day: Date) => void;
   onDayDoubleClick?: (day: Date) => void;
+  onTaskClick?: (task: CalendarTask) => void;
 }) => {
   const { setNodeRef, isOver } = useDroppable({ id: dateKey, data: { date: day } });
 
@@ -63,13 +66,13 @@ const DroppableWeekDay = ({
         </div>
       )}
       {dayTasks.map((task) => (
-        <TaskPill key={task.id} task={task} expanded canDrag={canDrag} />
+        <TaskPill key={task.id} task={task} expanded canDrag={canDrag} onTaskClick={onTaskClick} />
       ))}
     </div>
   );
 };
 
-const WeekView = ({ currentWeekDate, tasksByDate, canCreate, canDrag, onDayClick, onDayDoubleClick }: WeekViewProps) => {
+const WeekView = ({ currentWeekDate, tasksByDate, canCreate, canDrag, onDayClick, onDayDoubleClick, onTaskClick }: WeekViewProps) => {
   const weekDays = useMemo(() => {
     const start = startOfWeek(currentWeekDate);
     const end = endOfWeek(currentWeekDate);
@@ -125,6 +128,7 @@ const WeekView = ({ currentWeekDate, tasksByDate, canCreate, canDrag, onDayClick
               canDrag={canDrag}
               onDayClick={onDayClick}
               onDayDoubleClick={onDayDoubleClick}
+              onTaskClick={onTaskClick}
             />
           );
         })}

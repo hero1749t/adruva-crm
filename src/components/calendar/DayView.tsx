@@ -14,6 +14,7 @@ interface DayViewProps {
   canCreate: boolean;
   canDrag: boolean;
   onHourClick: (date: Date) => void;
+  onTaskClick?: (task: CalendarTask) => void;
 }
 
 const DroppableHourSlot = ({
@@ -23,6 +24,7 @@ const DroppableHourSlot = ({
   canCreate,
   canDrag,
   onHourClick,
+  onTaskClick,
 }: {
   hour: number;
   day: Date;
@@ -30,6 +32,7 @@ const DroppableHourSlot = ({
   canCreate: boolean;
   canDrag: boolean;
   onHourClick: (date: Date) => void;
+  onTaskClick?: (task: CalendarTask) => void;
 }) => {
   const slotDate = setHours(day, hour);
   const slotId = `day-${format(day, "yyyy-MM-dd")}-${hour}`;
@@ -82,7 +85,7 @@ const DroppableHourSlot = ({
                 priorityConfig[task.priority || "medium"].dot
               )}
             />
-            <TaskPill task={task} expanded canDrag={canDrag} />
+            <TaskPill task={task} expanded canDrag={canDrag} onTaskClick={onTaskClick} />
           </div>
         ))}
         {hourTasks.length === 0 && canCreate && (
@@ -93,7 +96,7 @@ const DroppableHourSlot = ({
   );
 };
 
-const DayView = ({ currentDay, tasks, canCreate, canDrag, onHourClick }: DayViewProps) => {
+const DayView = ({ currentDay, tasks, canCreate, canDrag, onHourClick, onTaskClick }: DayViewProps) => {
   // Group tasks by hour
   const tasksByHour = useMemo(() => {
     const map = new Map<number, CalendarTask[]>();
@@ -135,6 +138,7 @@ const DayView = ({ currentDay, tasks, canCreate, canDrag, onHourClick }: DayView
             canCreate={canCreate}
             canDrag={canDrag}
             onHourClick={onHourClick}
+            onTaskClick={onTaskClick}
           />
         ))}
       </div>

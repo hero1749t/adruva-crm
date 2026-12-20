@@ -13,9 +13,10 @@ interface TaskPillProps {
   task: CalendarTask;
   expanded?: boolean;
   canDrag?: boolean;
+  onTaskClick?: (task: CalendarTask) => void;
 }
 
-const TaskPill = ({ task, expanded, canDrag }: TaskPillProps) => {
+const TaskPill = ({ task, expanded, canDrag, onTaskClick }: TaskPillProps) => {
   const navigate = useNavigate();
   const prio = priorityConfig[task.priority || "medium"];
 
@@ -38,7 +39,14 @@ const TaskPill = ({ task, expanded, canDrag }: TaskPillProps) => {
           {...(canDrag ? { ...listeners, ...attributes } : {})}
           onClick={(e) => {
             e.stopPropagation();
-            if (!isDragging) navigate(`/clients/${task.client_id}`);
+            if (isDragging) return;
+            if (onTaskClick) {
+              onTaskClick(task);
+            } else if (task.lead_id) {
+              navigate(`/leads/${task.lead_id}`);
+            } else if (task.client_id) {
+              navigate(`/clients/${task.client_id}`);
+            }
           }}
           className={cn(
             "flex w-full items-center gap-1.5 rounded px-1.5 py-0.5 text-left transition-colors hover:bg-muted/80",

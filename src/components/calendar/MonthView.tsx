@@ -22,6 +22,7 @@ interface MonthViewProps {
   canDrag: boolean;
   onDayClick: (day: Date) => void;
   onDayDoubleClick?: (day: Date) => void;
+  onTaskClick?: (task: CalendarTask) => void;
 }
 
 const DroppableDay = ({
@@ -35,6 +36,7 @@ const DroppableDay = ({
   canDrag,
   onDayClick,
   onDayDoubleClick,
+  onTaskClick,
 }: {
   dateKey: string;
   day: Date;
@@ -46,6 +48,7 @@ const DroppableDay = ({
   canDrag: boolean;
   onDayClick: (day: Date) => void;
   onDayDoubleClick?: (day: Date) => void;
+  onTaskClick?: (task: CalendarTask) => void;
 }) => {
   const { setNodeRef, isOver } = useDroppable({ id: dateKey, data: { date: day } });
 
@@ -64,21 +67,21 @@ const DroppableDay = ({
         isOver && "bg-primary/10 ring-1 ring-inset ring-primary/30"
       )}
     >
-      <div className="mb-1 flex items-center justify-between">
+      <div className="mb-1.5 flex items-center justify-between">
         <span
           className={cn(
-            "flex h-6 w-6 items-center justify-center rounded-full text-xs font-medium",
+            "flex h-6 w-6 items-center justify-center rounded-full text-xs font-medium tabular-nums",
             today
-              ? "bg-primary text-primary-foreground"
+              ? "bg-[#2563EB] font-semibold text-white shadow-sm"
               : inMonth
               ? "text-foreground"
-              : "text-muted-foreground/50"
+              : "text-muted-foreground/45"
           )}
         >
           {format(day, "d")}
         </span>
         {dayTasks.length > 0 ? (
-          <span className="font-mono text-[9px] text-muted-foreground">
+          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[9px] font-medium text-muted-foreground">
             {dayTasks.length}
           </span>
         ) : canCreate ? (
@@ -88,7 +91,7 @@ const DroppableDay = ({
 
       <div className="space-y-0.5">
         {dayTasks.slice(0, 3).map((task) => (
-          <TaskPill key={task.id} task={task} canDrag={canDrag} />
+          <TaskPill key={task.id} task={task} canDrag={canDrag} onTaskClick={onTaskClick} />
         ))}
         {dayTasks.length > 3 && (
           <span className="block px-1.5 font-mono text-[9px] text-muted-foreground">
@@ -100,7 +103,7 @@ const DroppableDay = ({
   );
 };
 
-const MonthView = ({ currentMonth, tasksByDate, canCreate, canDrag, onDayClick, onDayDoubleClick }: MonthViewProps) => {
+const MonthView = ({ currentMonth, tasksByDate, canCreate, canDrag, onDayClick, onDayDoubleClick, onTaskClick }: MonthViewProps) => {
   const calendarDays = useMemo(() => {
     const start = startOfWeek(startOfMonth(currentMonth));
     const end = endOfWeek(endOfMonth(currentMonth));
@@ -108,12 +111,12 @@ const MonthView = ({ currentMonth, tasksByDate, canCreate, canDrag, onDayClick, 
   }, [currentMonth]);
 
   return (
-    <div className="overflow-hidden rounded-xl border border-border">
-      <div className="grid grid-cols-7 border-b border-border bg-surface">
+    <div className="overflow-hidden rounded-xl border border-border bg-card">
+      <div className="grid grid-cols-7 border-b border-border bg-muted/30">
         {WEEKDAYS.map((day) => (
           <div
             key={day}
-            className="px-2 py-2 text-center font-mono text-[10px] font-medium uppercase tracking-widest text-primary"
+            className="px-2 py-2.5 text-center font-mono text-[10px] font-semibold uppercase tracking-widest text-muted-foreground"
           >
             {day}
           </div>
@@ -140,6 +143,7 @@ const MonthView = ({ currentMonth, tasksByDate, canCreate, canDrag, onDayClick, 
               canDrag={canDrag}
               onDayClick={onDayClick}
               onDayDoubleClick={onDayDoubleClick}
+              onTaskClick={onTaskClick}
             />
           );
         })}

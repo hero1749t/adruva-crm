@@ -24,8 +24,10 @@ export interface CalendarTask {
   priority: string | null;
   service_template_name?: string | null;
   status: string | null;
-  client_id: string;
+  client_id: string | null;
+  lead_id?: string | null;
   assigned_to: string | null;
   clients?: { client_name: string; company_name?: string | null } | null;
+  leads?: { id: string; name?: string | null; company_name?: string | null } | null;
   profiles?: { name: string } | null;
 }
