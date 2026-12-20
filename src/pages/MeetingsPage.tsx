@@ -29,7 +29,7 @@ import {
   type RejectionCriterionKey,
 } from "@/lib/lead-config";
 import { cn } from "@/lib/utils";
-import { buildTelHref, buildWhatsAppHref } from "@/lib/contact-validation";
+import { buildGmailComposeHref, buildTelHref, buildWhatsAppHref } from "@/lib/contact-validation";
 import {
   CalendarCheck,
   Search,
@@ -504,9 +504,11 @@ const MeetingsPage = () => {
                               )}
                               {lead.email && (
                                 <a
-                                  href={`mailto:${lead.email}`}
-                                  title={`Email ${lead.email}`}
-                                  className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-sky-500/30 bg-sky-500/10 text-sky-600 hover:bg-sky-500/20 dark:text-sky-400"
+                                  href={buildGmailComposeHref(lead.email) || `mailto:${lead.email}`}
+                                  target={buildGmailComposeHref(lead.email) ? "_blank" : undefined}
+                                  rel={buildGmailComposeHref(lead.email) ? "noopener noreferrer" : undefined}
+                                  title={`Compose email to ${lead.email}`}
+                                  className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-sky-500/30 bg-sky-500/10 text-sky-400 hover:bg-sky-500/20"
                                 >
                                   <Mail className="h-2.5 w-2.5" />
                                 </a>

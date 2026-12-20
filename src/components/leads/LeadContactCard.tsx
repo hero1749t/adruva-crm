@@ -40,6 +40,7 @@ import {
   WhatsAppSquircleIcon,
 } from "@/components/leads/BrandSquircleIcons";
 import {
+  buildGmailComposeHref,
   buildTelHref,
   buildWhatsAppHref,
   formatExternalHref,
@@ -435,9 +436,11 @@ export function LeadContactCard({
           )}
           {lead.email && (
             <a
-              href={`mailto:${lead.email}`}
+              href={buildGmailComposeHref(lead.email) || `mailto:${lead.email}`}
+              target={buildGmailComposeHref(lead.email) ? "_blank" : undefined}
+              rel={buildGmailComposeHref(lead.email) ? "noopener noreferrer" : undefined}
               className="group flex flex-col items-center gap-1"
-              title={`Email ${lead.email}`}
+              title={`Compose email to ${lead.email}`}
             >
               <GmailSquircleIcon />
               <span className="text-[10px] font-medium text-muted-foreground">Email</span>

@@ -190,3 +190,9 @@ export function buildTelHref(phone: string | null | undefined): string | null {
   const digits = trimmed.replace(/\D/g, "");
   return digits ? `tel:${digits}` : null;
 }
+
+export function buildGmailComposeHref(email: string | null | undefined): string | null {
+  const trimmed = (email || "").trim();
+  if (!trimmed || !isValidEmailAddress(trimmed)) return null;
+  return `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(trimmed)}`;
+}
