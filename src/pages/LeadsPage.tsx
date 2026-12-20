@@ -887,57 +887,6 @@ const LeadsPage = () => {
             </Button>
           )}
 
-          {customFieldDefs.length > 0 && (
-            <Popover>
-              <PopoverTrigger asChild>
-                <Button variant="outline" size="sm" className="h-9 gap-1.5 rounded-lg px-3 text-xs font-medium">
-                  <Columns3 className="h-3.5 w-3.5" />
-                  Columns
-                  {activeCustomFieldDefs.length > 0 && (
-                    <span className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 font-mono text-[10px] font-semibold text-primary-foreground">
-                      {activeCustomFieldDefs.length}
-                    </span>
-                  )}
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent align="end" className="w-[240px] border-border bg-card p-3 shadow-xl">
-                <div className="mb-2 flex items-center justify-between">
-                  <p className="text-xs font-semibold text-foreground">Extra Columns</p>
-                  {activeCustomFieldDefs.length > 0 && (
-                    <button
-                      type="button"
-                      className="text-[11px] text-primary hover:underline"
-                      onClick={() => setVisibleCustomFieldIds([])}
-                    >
-                      Hide all
-                    </button>
-                  )}
-                </div>
-                <div className="space-y-1.5">
-                  {customFieldDefs.map((def) => {
-                    const checked = visibleCustomFieldIds.includes(def.id);
-                    return (
-                      <label
-                        key={def.id}
-                        className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-xs text-foreground hover:bg-muted/40"
-                      >
-                        <Checkbox
-                          checked={checked}
-                          onCheckedChange={() => {
-                            setVisibleCustomFieldIds((prev) =>
-                              prev.includes(def.id) ? prev.filter((id) => id !== def.id) : [...prev, def.id]
-                            );
-                          }}
-                        />
-                        <span className="truncate">{def.label}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </PopoverContent>
-            </Popover>
-          )}
-
           <Popover
             open={filtersOpen}
             onOpenChange={(open) => {
