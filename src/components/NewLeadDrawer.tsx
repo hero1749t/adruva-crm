@@ -98,15 +98,15 @@ const NewLeadDrawer = ({ open, onOpenChange }: NewLeadDrawerProps) => {
   };
 
   const checkPhoneUnique = async (phone: string) => {
-    const trimmed = phone.trim();
-    if (!trimmed || !phoneRegex.test(trimmed)) {
+    const check = validateAndNormalizePhone(phone);
+    if (!check.valid) {
       setPhoneExists(false);
       return false;
     }
     const { data } = await supabase
       .from("leads")
       .select("id")
-      .eq("phone", trimmed)
+      .eq("phone", check.formatted)
       .eq("is_deleted", false)
       .limit(1);
     const exists = (data?.length ?? 0) > 0;

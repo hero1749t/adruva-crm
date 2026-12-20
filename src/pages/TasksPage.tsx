@@ -487,7 +487,9 @@ const TasksPage = () => {
               tasks.map((task) => {
                 const priorityConf = taskPriorityConfig[task.priority || "medium"];
                 const statusConf = taskStatusConfig[task.status || "pending"];
-                const isOverdue = task.status === "overdue";
+                const isOverdue =
+                  task.status === "overdue" ||
+                  (task.status !== "completed" && Boolean(task.deadline && new Date(task.deadline).getTime() < Date.now()));
                 const clientName = task.business_name || (task as any).clients?.company_name || (task as any).clients?.client_name;
                 const leadInfo = (task as any).leads as { id?: string; name?: string; company_name?: string | null } | null;
                 const leadLabel = leadInfo ? (leadInfo.company_name || leadInfo.name || "Lead") : null;
@@ -622,7 +624,16 @@ const TasksPage = () => {
                         <span className="text-muted-foreground">{assignedName}</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-muted-foreground">{task.deadline ? new Date(task.deadline).toLocaleDateString() : "—"}</td>
+                    <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
+                      <div className={cn("inline-flex items-center gap-1.5", isOverdue && "font-medium text-destructive")}>
+                        <span>{task.deadline ? new Date(task.deadline).toLocaleDateString() : "—"}</span>
+                        {isOverdue && (
+                          <span className="rounded bg-destructive/15 px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-wider text-destructive">
+                            Overdue
+                          </span>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 );
               })

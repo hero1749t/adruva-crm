@@ -265,7 +265,26 @@ export function ConvertToClientDialog({
               <label className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
                 Monthly Payment (INR)
               </label>
-              <Input type="number" min={0} value={monthlyPayment} onChange={(e) => setMonthlyPayment(e.target.value)} placeholder="e.g. 45000" className="h-9 border-border bg-muted/30 text-sm" />
+              <Input
+                type="number"
+                min={0}
+                step={1}
+                value={monthlyPayment}
+                onKeyDown={(e) => {
+                  if (e.key === "-" || e.key === "e" || e.key === "E" || e.key === "+") e.preventDefault();
+                }}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === "") {
+                    setMonthlyPayment("");
+                    return;
+                  }
+                  const num = Number(val);
+                  setMonthlyPayment(Number.isFinite(num) ? String(Math.max(0, num)) : "");
+                }}
+                placeholder="e.g. 45000"
+                className="h-9 border-border bg-muted/30 text-sm [color-scheme:dark] [.light_&]:[color-scheme:light]"
+              />
             </div>
           </div>
 

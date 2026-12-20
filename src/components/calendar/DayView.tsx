@@ -76,7 +76,7 @@ const DroppableHourSlot = ({
             className={cn(
               "flex items-center gap-2 rounded-md border px-3 py-2 text-sm transition-colors",
               "border-border/60 bg-card hover:bg-muted/60",
-              task.status === "completed" && "opacity-50"
+              task.status === "completed" && "bg-muted/30 text-foreground/75"
             )}
           >
             <span

@@ -226,8 +226,14 @@ const CalendarPage = () => {
     return tasks;
   }, [tasks, viewMode, currentDate]);
 
+  const isTaskOverdue = (t: CalendarTask) => {
+    if (t.status === "completed") return false;
+    if (t.status === "overdue") return true;
+    return Boolean(t.deadline && parseISO(t.deadline).getTime() < Date.now());
+  };
+
   const completedCount = visibleTasks.filter((t) => t.status === "completed").length;
-  const overdueCount = visibleTasks.filter((t) => t.status === "overdue").length;
+  const overdueCount = visibleTasks.filter(isTaskOverdue).length;
 
   // Navigation
   const goBack = () => {
@@ -398,7 +404,7 @@ const CalendarPage = () => {
         {viewMode === "day" && (
           <DayView
             currentDay={currentDate}
-            tasks={tasks}
+            tasks={tasks.filter((t) => isSameDay(parseISO(t.deadline), currentDate))}
             canCreate={canCreate}
             canDrag={canCreate}
             onHourClick={(d) => { if (canCreate) setNewTaskDate(d); }}

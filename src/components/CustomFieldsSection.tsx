@@ -129,7 +129,7 @@ export function CustomFieldsSection({ entityType, entityId }: CustomFieldsSectio
           <Tags className="h-3.5 w-3.5" /> Custom Fields
         </h2>
         <p className="text-sm text-muted-foreground">
-          Abhi is {entityType} ke liye koi custom field configured nahi hai.
+          No custom fields configured for this {entityType} yet.
         </p>
       </div>
     );
