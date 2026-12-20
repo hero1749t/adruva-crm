@@ -906,14 +906,30 @@ const LeadDetailPage = () => {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {lead.status === "rejected" && (
-                        <SelectItem value="rejected">{LEAD_STATUS_CONFIG.rejected.label}</SelectItem>
-                      )}
-                      {Object.entries(LEAD_STATUS_CONFIG)
-                        .filter(([key]) => key !== "rejected")
-                        .map(([key, conf]) => (
-                          <SelectItem key={key} value={key}>{conf.label}</SelectItem>
-                        ))}
+                      {(() => {
+                        const STAGE_ORDER: Record<string, number> = {
+                          new_lead: 0,
+                          accepted: 1,
+                          contacted: 2,
+                          in_progress: 3,
+                          meeting_booked: 4,
+                          lead_won: 5,
+                        };
+                        const curRank = STAGE_ORDER[lead.status] ?? -1;
+                        return Object.entries(LEAD_STATUS_CONFIG)
+                          .filter(([key]) => {
+                            if (key === lead.status) return true;
+                            if (lead.status === "rejected" || lead.status === "lead_lost" || lead.status === "lead_won") return false;
+                            if (key === "rejected") return lead.status === "new_lead";
+                            if (key === "lead_lost") return lead.status !== "new_lead";
+                            const targetRank = STAGE_ORDER[key] ?? -1;
+                            // Strict one-way forward progression only
+                            return targetRank > curRank;
+                          })
+                          .map(([key, conf]) => (
+                            <SelectItem key={key} value={key}>{conf.label}</SelectItem>
+                          ));
+                      })()}
                     </SelectContent>
                   </Select>
                 </div>
@@ -955,7 +971,7 @@ const LeadDetailPage = () => {
                   <Select
                     value={lead.assigned_to || "unassigned"}
                     onValueChange={(v) => updateLead.mutate({ assigned_to: v === "unassigned" ? null : v })}
-                    disabled={!isOwnerOrAdmin}
+                    disabled={!isOwnerOrAdmin || lead.status !== "new_lead" || Boolean(lead.accepted_at)}
                   >
                     <SelectTrigger className="h-8 border-border bg-muted/30 text-xs">
                       <SelectValue placeholder="Unassigned" />
@@ -967,6 +983,11 @@ const LeadDetailPage = () => {
                       ))}
                     </SelectContent>
                   </Select>
+                  {(lead.status !== "new_lead" || Boolean(lead.accepted_at)) && (
+                    <p className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground">
+                      <Lock className="h-2.5 w-2.5 shrink-0" /> Locked after acceptance
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
