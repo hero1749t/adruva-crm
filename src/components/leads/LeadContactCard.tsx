@@ -242,14 +242,33 @@ export function LeadContactCard({
       toast({ title: "Enter a directory URL", variant: "destructive" });
       return;
     }
+    try {
+      new URL(cleanUrl);
+    } catch {
+      toast({
+        title: "Invalid URL",
+        description: "Please enter a valid link (e.g. https://g.page/... or clutch.co/...).",
+        variant: "destructive",
+      });
+      return;
+    }
     const nextLinks: DirectoryLink[] = [
       ...directoryLinks,
       { label: dirLabel.trim() || "Directory", url: cleanUrl },
     ];
-    await onSaveLeadFields({ directory_links: nextLinks });
-    setDirLabel("");
-    setDirUrl("");
-    setAddingDir(false);
+    try {
+      await onSaveLeadFields({ directory_links: nextLinks });
+      setDirLabel("");
+      setDirUrl("");
+      setAddingDir(false);
+      toast({ title: "Directory link added", description: `${dirLabel.trim() || "Directory"} saved.` });
+    } catch (err: any) {
+      toast({
+        title: "Could not save link",
+        description: err?.message || "Please try again.",
+        variant: "destructive",
+      });
+    }
   };
 
   const handleRemoveDirectory = async (idx: number) => {
@@ -875,10 +894,42 @@ export function LeadContactCard({
           )}
         </div>
 
-        {/* Add Directory Link */}
-        {canEdit && (
-          <div className="px-2 pt-1">
-            {addingDir ? (
+        {/* Directory Links list + Add Directory Link */}
+        {(directoryLinks.length > 0 || canEdit) && (
+          <div className="space-y-2 px-2 pt-1">
+            {directoryLinks.length > 0 && (
+              <div className="space-y-1">
+                {directoryLinks.map((dir, idx) => (
+                  <div
+                    key={`${dir.url}-${idx}`}
+                    className="group flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/20 px-2.5 py-1.5 text-xs"
+                  >
+                    <a
+                      href={formatExternalHref(dir.url)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex min-w-0 flex-1 items-center gap-2 text-foreground hover:text-primary"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                      <span className="shrink-0 font-semibold">{dir.label}</span>
+                      <span className="truncate text-muted-foreground">{dir.url}</span>
+                    </a>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveDirectory(idx)}
+                        title={`Remove ${dir.label}`}
+                        className="shrink-0 rounded p-0.5 text-muted-foreground opacity-70 transition-opacity hover:bg-destructive/10 hover:text-destructive group-hover:opacity-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {canEdit && (addingDir ? (
               <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-2.5">
                 <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
                   Add Directory / Listing Link
@@ -888,17 +939,31 @@ export function LeadContactCard({
                     value={dirLabel}
                     onChange={(e) => setDirLabel(e.target.value)}
                     placeholder="Label (e.g. GMB, Clutch, Justdial)"
-                    className="h-7 text-xs"
+                    className="h-8 text-xs"
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void handleAddDirectory();
+                      }
+                    }}
                   />
                   <Input
                     value={dirUrl}
                     onChange={(e) => setDirUrl(e.target.value)}
                     placeholder="https://..."
-                    className="h-7 text-xs"
+                    className="h-8 text-xs"
+                    autoFocus
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        void handleAddDirectory();
+                      }
+                      if (e.key === "Escape") setAddingDir(false);
+                    }}
                   />
                 </div>
                 <div className="flex gap-1.5">
-                  <Button size="sm" className="h-7 px-2.5 text-xs" disabled={isSaving} onClick={handleAddDirectory}>
+                  <Button size="sm" className="h-7 gap-1 px-2.5 text-xs" disabled={isSaving || !dirUrl.trim()} onClick={handleAddDirectory}>
                     Add Link
                   </Button>
                   <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setAddingDir(false)}>
@@ -916,7 +981,7 @@ export function LeadContactCard({
               >
                 <Plus className="h-3.5 w-3.5" /> Add Directory Link (GMB / Clutch / etc.)
               </Button>
-            )}
+            ))}
           </div>
         )}
       </div>
