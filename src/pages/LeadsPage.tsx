@@ -1,8 +1,14 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { Search, Plus, Download, Upload, ChevronLeft, ChevronRight, Trash2, UserPlus, X, ArrowUpDown, LayoutGrid, List, CalendarCheck, FileText, UserX, SlidersHorizontal, User } from "lucide-react";
+import { Search, Plus, Download, Upload, ChevronLeft, ChevronRight, Trash2, UserPlus, X, ArrowUpDown, LayoutGrid, List, CalendarCheck, FileText, UserX, SlidersHorizontal, User, MoreHorizontal, Clock, ImagePlus } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Popover,
   PopoverContent,
@@ -1058,8 +1064,9 @@ const LeadsPage = () => {
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Company</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Phone</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Priority</th>
-              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Status &amp; Sub-Status</th>
+              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Status</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Timer</th>
+              <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Next Action</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">PDFs</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Assigned To</th>
               <th className="px-4 py-3 text-left font-mono text-[10px] font-medium uppercase tracking-widest text-primary">Created</th>
@@ -1072,14 +1079,14 @@ const LeadsPage = () => {
             {isLoading ? (
               Array.from({ length: 5 }).map((_, i) => (
                 <tr key={i} className="border-b border-border/50">
-                  {Array.from({ length: (canSelectLeads ? 11 : 10) + customFieldDefs.length }).map((_, j) => (
+                  {Array.from({ length: (canSelectLeads ? 12 : 11) + customFieldDefs.length }).map((_, j) => (
                     <td key={j} className="px-4 py-3"><div className="h-4 w-24 animate-pulse rounded bg-muted" /></td>
                   ))}
                 </tr>
               ))
             ) : leads.length === 0 ? (
               <tr>
-                <td colSpan={(canSelectLeads ? 11 : 10) + customFieldDefs.length} className="px-4 py-12 text-center text-muted-foreground">No leads found</td>
+                <td colSpan={(canSelectLeads ? 12 : 11) + customFieldDefs.length} className="px-4 py-12 text-center text-muted-foreground">No leads found</td>
               </tr>
             ) : (
               leads.map((lead) => {
@@ -1167,168 +1174,201 @@ const LeadsPage = () => {
                       )}
                     </td>
                     <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {canManageLead ? (
-                            <Select
-                              value={lead.status}
-                              onValueChange={async (v) => {
-                                if (v === lead.status) return;
-                                if (v === "rejected") {
-                                  if (lead.status === "new_lead") {
-                                    const check = canUserAcceptOrRejectNewLead(lead, profile?.id);
-                                    if (!check.allowed) {
-                                      toast({ title: "Cannot reject", description: check.reason, variant: "destructive" });
-                                      return;
-                                    }
-                                  }
-                                  setPendingRejectLeads([{ id: lead.id, name: lead.name, status: lead.status, assigned_to: lead.assigned_to }]);
-                                  return;
-                                }
-                                if (v === "accepted") {
+                      <div className="flex flex-col gap-0.5">
+                        {canManageLead ? (
+                          <Select
+                            value={lead.status}
+                            onValueChange={async (v) => {
+                              if (v === lead.status) return;
+                              if (v === "rejected") {
+                                if (lead.status === "new_lead") {
                                   const check = canUserAcceptOrRejectNewLead(lead, profile?.id);
                                   if (!check.allowed) {
-                                    toast({ title: "Cannot accept", description: check.reason, variant: "destructive" });
+                                    toast({ title: "Cannot reject", description: check.reason, variant: "destructive" });
                                     return;
                                   }
                                 }
-                                if (v === "contacted") {
-                                  if (lead.status !== "accepted") {
-                                    toast({ title: "Accept lead first", description: "Only Accepted leads can move to Contacted.", variant: "destructive" });
-                                    return;
-                                  }
-                                  setEvidenceModal({ mode: "outreach", lead });
-                                  return;
-                                }
-                                if (v === "in_progress") {
-                                  if (lead.status !== "contacted") {
-                                    toast({ title: "Complete Contacted first", description: "Upload Outreach and Response screenshots before moving to In Progress.", variant: "destructive" });
-                                    return;
-                                  }
-                                  setEvidenceModal({ mode: "response", lead });
-                                  return;
-                                }
-                                if (v === "lead_won") {
-                                  setPendingWonLead(lead);
-                                  return;
-                                }
-                                if (v === "lead_lost") {
-                                  setPendingLostLeads([{
-                                    id: lead.id,
-                                    name: lead.name,
-                                    status: lead.status,
-                                    assigned_to: lead.assigned_to,
-                                    scorecard_total: lead.scorecard_total,
-                                  }]);
-                                  return;
-                                }
-                                const oldStatus = lead.status;
-                                const { error } = await supabase.from("leads").update({ status: v as any }).eq("id", lead.id);
-                                if (error) {
-                                  toast({ title: "Status update failed", description: error.message, variant: "destructive" });
-                                  return;
-                                }
-                                invalidateLeadRelatedQueries(queryClient);
-                                queryClient.invalidateQueries({ queryKey: ["lead-activities", lead.id] });
-                                logActivity({ entity: "lead", entityId: lead.id, action: "status_changed", metadata: { name: lead.name, from: oldStatus, to: v } });
-                                executeAutomationRules({
-                                  triggerEvent: "lead_status_changed",
-                                  entityId: lead.id,
-                                  entityData: {
-                                    _entity_type: "lead",
-                                    id: lead.id,
-                                    name: lead.name,
-                                    email: lead.email || "",
-                                    status: v,
-                                    assigned_to: lead.assigned_to || null,
-                                  },
-                                  oldData: { status: oldStatus },
-                                });
-                                void supabase.from("lead_activities").insert({
-                                  lead_id: lead.id,
-                                  type: "note",
-                                  content: `Status changed from ${getLeadStatusConfig(oldStatus).label} to ${getLeadStatusConfig(v).label}`,
-                                  created_by: profile?.id || null,
-                                });
-                                sendStatusEmail({ entity: "lead", entityName: lead.name, oldStatus, newStatus: v, assignedTo: lead.assigned_to });
-                              }}
-                            >
-                              <SelectTrigger className={`h-7 w-[132px] border-none px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider whitespace-nowrap ${statusConf.color}`}>
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {Object.entries(LEAD_STATUS_CONFIG)
-                                  .filter(([key]) => key !== "rejected")
-                                  .map(([key, config]) => (
-                                    <SelectItem key={key} value={key}>{config.label}</SelectItem>
-                                  ))}
-                              </SelectContent>
-                            </Select>
-                          ) : (
-                            <span className={`inline-block rounded-full px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-wider whitespace-nowrap ${statusConf.color}`}>
-                              {statusConf.label}
-                            </span>
-                          )}
-
-                          {lead.sub_status && lead.sub_status !== "none" && (
-                            <span className={cn("inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[9px] font-medium whitespace-nowrap", getLeadSubStatusConfig(lead.sub_status).color)}>
-                              {getLeadSubStatusConfig(lead.sub_status).label}
-                            </span>
-                          )}
-                        </div>
-
-                        {lead.status === "new_lead" && canUserAcceptOrRejectNewLead(lead, profile?.id).allowed && (
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => updateLead.mutate({ leadId: lead.id, updates: { status: "accepted" as any } })}
-                              className="inline-flex items-center rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 font-mono text-[10px] font-semibold whitespace-nowrap text-emerald-500 transition-colors hover:bg-emerald-500/25"
-                            >
-                              Accept
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setPendingRejectLeads([{ id: lead.id, name: lead.name, status: lead.status, assigned_to: lead.assigned_to }])
+                                setPendingRejectLeads([{ id: lead.id, name: lead.name, status: lead.status, assigned_to: lead.assigned_to }]);
+                                return;
                               }
-                              className="inline-flex items-center rounded-md border border-red-500/40 bg-red-500/15 px-2.5 py-1 font-mono text-[10px] font-semibold whitespace-nowrap text-red-500 transition-colors hover:bg-red-500/25"
-                            >
-                              Reject
-                            </button>
-                          </div>
-                        )}
-                        {lead.status === "accepted" && canManageLead && (
-                          <button
-                            type="button"
-                            onClick={() => setEvidenceModal({ mode: "outreach", lead })}
-                            className="inline-flex w-fit items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 font-mono text-[10px] font-semibold whitespace-nowrap text-sky-400 transition-colors hover:bg-sky-500/25"
-                            title="Upload outreach proof screenshots to mark Contacted"
+                              if (v === "accepted") {
+                                const check = canUserAcceptOrRejectNewLead(lead, profile?.id);
+                                if (!check.allowed) {
+                                  toast({ title: "Cannot accept", description: check.reason, variant: "destructive" });
+                                  return;
+                                }
+                              }
+                              if (v === "contacted") {
+                                if (lead.status !== "accepted") {
+                                  toast({ title: "Accept lead first", description: "Only Accepted leads can move to Contacted.", variant: "destructive" });
+                                  return;
+                                }
+                                setEvidenceModal({ mode: "outreach", lead });
+                                return;
+                              }
+                              if (v === "in_progress") {
+                                if (lead.status !== "contacted") {
+                                  toast({ title: "Complete Contacted first", description: "Upload Outreach and Response screenshots before moving to In Progress.", variant: "destructive" });
+                                  return;
+                                }
+                                setEvidenceModal({ mode: "response", lead });
+                                return;
+                              }
+                              if (v === "lead_won") {
+                                setPendingWonLead(lead);
+                                return;
+                              }
+                              if (v === "lead_lost") {
+                                setPendingLostLeads([{
+                                  id: lead.id,
+                                  name: lead.name,
+                                  status: lead.status,
+                                  assigned_to: lead.assigned_to,
+                                  scorecard_total: lead.scorecard_total,
+                                }]);
+                                return;
+                              }
+                              const oldStatus = lead.status;
+                              const { error } = await supabase.from("leads").update({ status: v as any }).eq("id", lead.id);
+                              if (error) {
+                                toast({ title: "Status update failed", description: error.message, variant: "destructive" });
+                                return;
+                              }
+                              invalidateLeadRelatedQueries(queryClient);
+                              queryClient.invalidateQueries({ queryKey: ["lead-activities", lead.id] });
+                              logActivity({ entity: "lead", entityId: lead.id, action: "status_changed", metadata: { name: lead.name, from: oldStatus, to: v } });
+                              executeAutomationRules({
+                                triggerEvent: "lead_status_changed",
+                                entityId: lead.id,
+                                entityData: {
+                                  _entity_type: "lead",
+                                  id: lead.id,
+                                  name: lead.name,
+                                  email: lead.email || "",
+                                  status: v,
+                                  assigned_to: lead.assigned_to || null,
+                                },
+                                oldData: { status: oldStatus },
+                              });
+                              void supabase.from("lead_activities").insert({
+                                lead_id: lead.id,
+                                type: "note",
+                                content: `Status changed from ${getLeadStatusConfig(oldStatus).label} to ${getLeadStatusConfig(v).label}`,
+                                created_by: profile?.id || null,
+                              });
+                              sendStatusEmail({ entity: "lead", entityName: lead.name, oldStatus, newStatus: v, assignedTo: lead.assigned_to });
+                            }}
                           >
-                            + Upload Proof → Contacted
-                          </button>
+                            <SelectTrigger className={`h-7 w-[128px] border-none px-2.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider whitespace-nowrap ${statusConf.color}`}>
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {Object.entries(LEAD_STATUS_CONFIG)
+                                .filter(([key]) => key !== "rejected")
+                                .map(([key, config]) => (
+                                  <SelectItem key={key} value={key}>{config.label}</SelectItem>
+                                ))}
+                            </SelectContent>
+                          </Select>
+                        ) : (
+                          <span className={`inline-block w-fit rounded-full px-2.5 py-1 font-mono text-[10px] font-medium uppercase tracking-wider whitespace-nowrap ${statusConf.color}`}>
+                            {statusConf.label}
+                          </span>
                         )}
-                        {lead.status === "contacted" && canManageLead && (
-                          <div className="flex flex-nowrap items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => setEvidenceModal({ mode: "schedule_followup", lead })}
-                              className="inline-flex items-center rounded-md border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 font-mono text-[10px] font-semibold whitespace-nowrap text-amber-500 transition-colors hover:bg-amber-500/25"
-                            >
-                              Schedule
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEvidenceModal({ mode: "response", lead })}
-                              className="inline-flex items-center rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1 font-mono text-[10px] font-semibold whitespace-nowrap text-emerald-500 transition-colors hover:bg-emerald-500/25"
-                            >
-                              Responded → In Progress
-                            </button>
-                          </div>
+                        {lead.sub_status && lead.sub_status !== "none" && (
+                          <span className="pl-1 text-[11px] leading-tight text-muted-foreground whitespace-nowrap">
+                            {getLeadSubStatusConfig(lead.sub_status).label}
+                          </span>
                         )}
                       </div>
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <LeadTimerBadge lead={lead} compact />
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                      {lead.status === "new_lead" && canUserAcceptOrRejectNewLead(lead, profile?.id).allowed ? (
+                        <div className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            size="sm"
+                            className="h-7 rounded-md bg-emerald-600 px-2.5 text-[11px] font-medium text-white hover:bg-emerald-500 whitespace-nowrap"
+                            onClick={() => updateLead.mutate({ leadId: lead.id, updates: { status: "accepted" as any } })}
+                          >
+                            Accept
+                          </Button>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                                aria-label="More lead actions"
+                              >
+                                <MoreHorizontal className="h-3.5 w-3.5" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-36">
+                              <DropdownMenuItem
+                                className="text-red-500 focus:text-red-500"
+                                onClick={() =>
+                                  setPendingRejectLeads([{ id: lead.id, name: lead.name, status: lead.status, assigned_to: lead.assigned_to }])
+                                }
+                              >
+                                <UserX className="mr-2 h-3.5 w-3.5" />
+                                Reject Lead
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </div>
+                      ) : lead.status === "accepted" && canManageLead ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 gap-1.5 rounded-md border-sky-500/40 px-2.5 text-[11px] font-medium text-sky-600 hover:bg-sky-500/10 dark:text-sky-400 whitespace-nowrap"
+                          onClick={() => setEvidenceModal({ mode: "outreach", lead })}
+                          title="Upload outreach proof screenshots to mark Contacted"
+                        >
+                          <ImagePlus className="h-3.5 w-3.5" />
+                          Upload Proof
+                        </Button>
+                      ) : lead.status === "contacted" && canManageLead ? (
+                        <div className="flex items-center gap-1">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 rounded-md border-emerald-500/40 px-2.5 text-[11px] font-medium text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400 whitespace-nowrap"
+                            onClick={() => setEvidenceModal({ mode: "response", lead })}
+                          >
+                            Responded
+                          </Button>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                                aria-label="More lead actions"
+                              >
+                                <MoreHorizontal className="h-3.5 w-3.5" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-44">
+                              <DropdownMenuItem
+                                onClick={() => setEvidenceModal({ mode: "schedule_followup", lead })}
+                              >
+                                <Clock className="mr-2 h-3.5 w-3.5 text-amber-500" />
+                                Schedule Follow-up
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground/50">—</span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
                       {pdfCount > 0 ? (

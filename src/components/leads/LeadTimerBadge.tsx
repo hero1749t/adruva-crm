@@ -5,9 +5,16 @@ import { cn } from "@/lib/utils";
 
 const TONE_CLASSES: Record<LeadTimerTone, string> = {
   neutral: "border-border bg-muted/40 text-muted-foreground",
-  emerald: "border-emerald-500/30 bg-emerald-500/15 text-emerald-500",
-  amber: "border-amber-500/30 bg-amber-500/15 text-amber-500",
-  red: "border-red-500/35 bg-red-500/15 text-red-500",
+  emerald: "border-emerald-500/30 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
+  amber: "border-amber-500/30 bg-amber-500/15 text-amber-600 dark:text-amber-400",
+  red: "border-red-500/35 bg-red-500/15 text-red-600 dark:text-red-400",
+};
+
+const COMPACT_TONE_CLASSES: Record<LeadTimerTone, string> = {
+  neutral: "text-muted-foreground",
+  emerald: "text-emerald-600 dark:text-emerald-400",
+  amber: "text-amber-600 dark:text-amber-400",
+  red: "text-red-600 dark:text-red-400",
 };
 
 interface LeadTimerBadgeProps {
@@ -33,17 +40,32 @@ export function LeadTimerBadge({ lead, compact = false, className }: LeadTimerBa
         ? CheckCircle2
         : Clock;
 
+  if (compact) {
+    return (
+      <span
+        className={cn(
+          "inline-flex items-center gap-1.5 font-mono text-[11px] font-medium whitespace-nowrap tabular-nums",
+          COMPACT_TONE_CLASSES[timer.tone],
+          className
+        )}
+        title={timer.deadlineMs ? `Deadline: ${new Date(timer.deadlineMs).toLocaleString("en-IN")}` : timer.schedulerLabel}
+      >
+        <Icon className="h-3.5 w-3.5 shrink-0" />
+        <span>{timer.badgeText}</span>
+      </span>
+    );
+  }
+
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full border font-mono font-medium whitespace-nowrap",
-        compact ? "px-2 py-0.5 text-[10px]" : "px-2.5 py-1 text-[11px]",
+        "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[11px] font-medium whitespace-nowrap",
         TONE_CLASSES[timer.tone],
         className
       )}
       title={timer.deadlineMs ? `Deadline: ${new Date(timer.deadlineMs).toLocaleString("en-IN")}` : timer.schedulerLabel}
     >
-      <Icon className={cn(compact ? "h-3 w-3" : "h-3.5 w-3.5", "shrink-0")} />
+      <Icon className="h-3.5 w-3.5 shrink-0" />
       {timer.badgeText}
     </span>
   );
