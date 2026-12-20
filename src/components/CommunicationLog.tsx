@@ -88,7 +88,8 @@ export const CommunicationLog = ({ entityType, entityId, linkedLeadId }: Communi
       };
 
       if (type === "call" || type === "meeting") {
-        payload.duration_minutes = duration ? parseInt(duration, 10) || null : null;
+        const parsed = duration ? parseInt(duration, 10) : NaN;
+        payload.duration_minutes = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
       }
 
       const { error } = await supabase.from("communication_logs").insert(payload as any);
@@ -181,10 +182,25 @@ export const CommunicationLog = ({ entityType, entityId, linkedLeadId }: Communi
               <p className="mb-1 text-[10px] font-medium text-muted-foreground">Duration</p>
               <Input
                 type="number"
+                min={0}
+                step={1}
                 placeholder="min"
                 value={duration}
-                onChange={(e) => setDuration(e.target.value)}
-                className="h-8 border-border bg-muted/25 text-xs"
+                onKeyDown={(e) => {
+                  if (e.key === "-" || e.key === "e" || e.key === "E" || e.key === "+") {
+                    e.preventDefault();
+                  }
+                }}
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (raw === "") {
+                    setDuration("");
+                    return;
+                  }
+                  const num = parseInt(raw, 10);
+                  setDuration(Number.isNaN(num) ? "" : String(Math.max(0, num)));
+                }}
+                className="h-8 border-border bg-muted/25 text-xs [color-scheme:dark] [.light_&]:[color-scheme:light]"
               />
             </div>
           )}
