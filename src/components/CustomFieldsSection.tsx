@@ -161,11 +161,11 @@ export function CustomFieldsSection({ entityType, entityId }: CustomFieldsSectio
   };
 
   return (
-    <div className="rounded-xl border border-border bg-card p-4">
-      <h2 className="mb-2 font-mono text-[10px] font-medium uppercase tracking-widest text-primary flex items-center gap-1.5">
+    <div className="rounded-xl border border-border bg-card p-3.5">
+      <h2 className="mb-2.5 font-mono text-[10px] font-medium uppercase tracking-widest text-primary flex items-center gap-1.5">
         <Tags className="h-3.5 w-3.5" /> Custom Fields
       </h2>
-      <div className="space-y-0.5">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {definitions.map((def) => {
           const currentValue = getFieldValue(def.id);
           const isEditing = editingField === def.id;
@@ -175,61 +175,63 @@ export function CustomFieldsSection({ entityType, entityId }: CustomFieldsSectio
             : [];
 
           return (
-            <div key={def.id} className="group flex items-start gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-muted/30">
-              <Tags className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-              <div className="min-w-0 flex-1">
-                <p className="font-mono text-[10px] font-medium uppercase tracking-widest text-muted-foreground">
+            <div
+              key={def.id}
+              className="group flex flex-col justify-between rounded-lg border border-border/60 bg-muted/20 px-2.5 py-2 transition-colors hover:border-border hover:bg-muted/35"
+            >
+              <div className="flex items-center justify-between gap-1">
+                <p className="truncate font-mono text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
                   {def.label}
                 </p>
-                {isEditing ? (
-                  <div className="mt-1 flex items-center gap-1.5">
-                    {isSelect ? (
-                      <Select value={editValue} onValueChange={(v) => setEditValue(v)}>
-                        <SelectTrigger className="h-7 border-border bg-muted/30 text-sm">
-                          <SelectValue placeholder="Select..." />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {options.map((opt) => (
-                            <SelectItem key={opt} value={opt}>{opt}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    ) : (
-                      <Input
-                        type={def.field_type === "number" ? "number" : "text"}
-                        value={editValue}
-                        onChange={(e) => setEditValue(e.target.value)}
-                        className="h-7 border-border bg-muted/30 text-sm"
-                        autoFocus
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") saveEdit(def.id);
-                          if (e.key === "Escape") cancelEdit();
-                        }}
-                      />
-                    )}
-                    <Button variant="ghost" size="icon" className="h-7 w-7 text-success" onClick={() => saveEdit(def.id)}>
-                      <Check className="h-3.5 w-3.5" />
-                    </Button>
-                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={cancelEdit}>
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1.5">
-                    <p className="text-sm text-foreground">{currentValue || "—"}</p>
-                    {isOwnerOrAdmin && (
-                      <button
-                        onClick={() => startEdit(def.id)}
-                        disabled={customFieldsUnavailable}
-                        className="opacity-70 transition-opacity group-hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-40"
-                        aria-label={`Edit ${def.label}`}
-                      >
-                        <Pencil className="h-3 w-3 text-muted-foreground hover:text-primary" />
-                      </button>
-                    )}
-                  </div>
+                {!isEditing && isOwnerOrAdmin && (
+                  <button
+                    onClick={() => startEdit(def.id)}
+                    disabled={customFieldsUnavailable}
+                    className="opacity-0 transition-opacity group-hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-40"
+                    aria-label={`Edit ${def.label}`}
+                  >
+                    <Pencil className="h-3 w-3 text-muted-foreground hover:text-primary" />
+                  </button>
                 )}
               </div>
+              {isEditing ? (
+                <div className="mt-1 flex items-center gap-1">
+                  {isSelect ? (
+                    <Select value={editValue} onValueChange={(v) => setEditValue(v)}>
+                      <SelectTrigger className="h-7 border-border bg-background text-xs">
+                        <SelectValue placeholder="Select..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {options.map((opt) => (
+                          <SelectItem key={opt} value={opt}>{opt}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <Input
+                      type={def.field_type === "number" ? "number" : "text"}
+                      value={editValue}
+                      onChange={(e) => setEditValue(e.target.value)}
+                      className="h-7 border-border bg-background text-xs"
+                      autoFocus
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") saveEdit(def.id);
+                        if (e.key === "Escape") cancelEdit();
+                      }}
+                    />
+                  )}
+                  <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0 text-success" onClick={() => saveEdit(def.id)}>
+                    <Check className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0 text-destructive" onClick={cancelEdit}>
+                    <X className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              ) : (
+                <p className="mt-0.5 truncate text-xs font-medium text-foreground" title={currentValue || undefined}>
+                  {currentValue || "—"}
+                </p>
+              )}
             </div>
           );
         })}
