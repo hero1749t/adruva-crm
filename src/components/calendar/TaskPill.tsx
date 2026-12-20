@@ -52,7 +52,7 @@ const TaskPill = ({ task, expanded, canDrag, onTaskClick }: TaskPillProps) => {
             "flex w-full items-center gap-1.5 rounded px-1.5 py-0.5 text-left transition-colors hover:bg-muted/80",
             expanded ? "text-xs" : "text-[10px] leading-tight",
             task.status === "completed"
-              ? "text-muted-foreground line-through opacity-60"
+              ? "text-foreground/65 line-through"
               : "text-foreground",
             isDragging && "opacity-50 shadow-lg ring-1 ring-primary/40 rounded bg-card",
             canDrag && "touch-none"

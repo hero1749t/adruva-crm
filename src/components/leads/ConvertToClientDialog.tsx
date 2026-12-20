@@ -301,7 +301,7 @@ export function ConvertToClientDialog({
           </div>
 
           <div className="rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-            <div><strong className="text-foreground">5. Proof PDFs:</strong> {attachedPdfNames.length > 0 ? attachedPdfNames.join(", ") : "None attached"}</div>
+            <div><strong className="text-foreground">6. Proof PDFs:</strong> {attachedPdfNames.length > 0 ? attachedPdfNames.join(", ") : "None attached"}</div>
             <div><strong className="text-foreground">7. Meeting Date:</strong> {lead.meeting_at ? new Date(lead.meeting_at).toLocaleString() : "Not scheduled"}</div>
             <div><strong className="text-foreground">8. Owner & Deal ID:</strong> {lead.profiles?.name || "Unassigned"} · {lead.id.slice(0, 8)}</div>
             <div><strong className="text-foreground">Qualification Gate:</strong> {gateCount}/5 Gates · {scoreTotal}/{SCORECARD_MAX_POINTS} Scorecard</div>

@@ -278,7 +278,7 @@ const LeadsPage = () => {
         .select("*, profiles!leads_assigned_to_fkey(name)")
         .eq("is_deleted", false)
         .neq("status", "rejected")
-        .or("moved_to_meeting.is.null,moved_to_meeting.eq.false")
+        .or("moved_to_meeting.is.null,moved_to_meeting.eq.false,status.eq.meeting_booked")
         .order("created_at", { ascending: false });
 
       if (visibilityMode === "own_only" && profile?.id) {

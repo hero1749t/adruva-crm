@@ -1332,7 +1332,7 @@ const LeadDetailPage = () => {
                     status: "meeting_booked",
                     moved_to_meeting: true,
                     moved_to_meeting_at: new Date().toISOString(),
-                    meeting_scheduled_at: scheduled.toISOString(),
+                    meeting_at: scheduled.toISOString(),
                   },
                   {
                     onSuccess: () => setBookMeetingOpen(false),
