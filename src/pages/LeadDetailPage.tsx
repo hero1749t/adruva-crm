@@ -25,7 +25,7 @@ import NewTaskDialog from "@/components/NewTaskDialog";
 import { getCategoryLabel, openOrDownloadCrmDocument, type CrmDocumentRow } from "@/lib/drive-documents";
 import {
   ArrowLeft, Phone, Mail, Building2, Globe, StickyNote,
-  Check, X, Pencil, Calendar, FileText, Loader2, Trash2, CalendarCheck, Link2, Sparkles, ExternalLink, UserX, GitBranch, UserCheck, ClipboardCheck, Clock, ImagePlus, Lock, ListTodo, Plus, History, CheckCircle2,
+  Check, X, Pencil, Calendar, FileText, Loader2, Trash2, CalendarCheck, Link2, Sparkles, ExternalLink, UserX, GitBranch, UserCheck, ClipboardCheck, Clock, ImagePlus, Lock, ListTodo, Plus, History, CheckCircle2, ShieldCheck, Eye,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,6 +40,9 @@ import {
 import {
   Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
 } from "@/components/ui/sheet";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
 import { computeLeadStageTimer, formatDurationCompact } from "@/lib/lead-timer";
 import { useToast } from "@/hooks/use-toast";
 import {
@@ -129,6 +132,12 @@ const LeadDetailPage = () => {
   const [evidenceMode, setEvidenceMode] = useState<LeadEvidenceDialogMode | null>(null);
   const [leadTaskDialogOpen, setLeadTaskDialogOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [bookMeetingOpen, setBookMeetingOpen] = useState(false);
+  const [meetingDate, setMeetingDate] = useState(() => {
+    const tomorrow = new Date(Date.now() + 86_400_000);
+    return `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(tomorrow.getDate()).padStart(2, "0")}`;
+  });
+  const [meetingTime, setMeetingTime] = useState("11:00");
 
   // Inline edit state
   const [editingField, setEditingField] = useState<string | null>(null);
@@ -578,13 +587,7 @@ const LeadDetailPage = () => {
                 size="sm"
                 className="h-8 gap-1.5 bg-[#2563EB] text-xs text-white whitespace-nowrap hover:bg-[#1D4ED8]"
                 disabled={updateLead.isPending}
-                onClick={() =>
-                  updateLead.mutate({
-                    status: "meeting_booked",
-                    moved_to_meeting: true,
-                    moved_to_meeting_at: new Date().toISOString(),
-                  })
-                }
+                onClick={() => setBookMeetingOpen(true)}
               >
                 <CalendarCheck className="h-3.5 w-3.5" /> Book Meeting
               </Button>
@@ -743,38 +746,83 @@ const LeadDetailPage = () => {
           {/* Communication Log */}
           <CommunicationLog entityType="lead" entityId={id!} />
 
-          {/* Stage Evidence & Uploaded Proof (only shown once Contacted / In Progress / Won / Lost) */}
+          {/* Stage Evidence Card (grouped Outreach & Response Proof, View Only) */}
           {(() => {
-            const showStageEvidence = ["contacted", "in_progress", "lead_won", "lead_lost"].includes(lead.status);
-            const stageProofDocs = funnelEvidenceDocs.filter(
-              (doc) => doc.category === "outreach_evidence" || doc.category === "response_evidence"
-            );
-            if (!showStageEvidence || stageProofDocs.length === 0) return null;
-            return (
-              <div className="rounded-xl border border-border bg-card p-4">
-                <div className="mb-2.5 flex items-center justify-between">
-                  <span className="font-mono text-[10px] font-medium uppercase tracking-widest text-primary">
-                    Stage Evidence & Uploaded Proof ({stageProofDocs.length})
+            const showStageEvidence = ["contacted", "in_progress", "meeting_booked", "lead_won", "lead_lost"].includes(lead.status);
+            const outreachDocs = funnelEvidenceDocs.filter((doc) => doc.category === "outreach_evidence");
+            const responseDocs = funnelEvidenceDocs.filter((doc) => doc.category === "response_evidence");
+            const totalProofs = outreachDocs.length + responseDocs.length;
+            if (!showStageEvidence || totalProofs === 0) return null;
+
+            const renderGroup = (
+              label: string,
+              docs: CrmDocumentRow[],
+              accentClass: string,
+              mode: LeadEvidenceDialogMode
+            ) => (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className={cn("font-mono text-[10px] font-semibold uppercase tracking-widest", accentClass)}>
+                    {label} ({docs.length}/5)
                   </span>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {stageProofDocs.map((doc) => (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {docs.map((doc) => (
                     <button
                       key={doc.id}
                       type="button"
-                      onClick={() => openOrDownloadCrmDocument(doc).catch(() => toast({ title: "Could not open file", variant: "destructive" }))}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/20 px-2.5 py-1.5 text-xs hover:border-primary/50 hover:bg-primary/5"
+                      onClick={() =>
+                        openOrDownloadCrmDocument(doc).catch(() =>
+                          toast({ title: "Could not open file", variant: "destructive" })
+                        )
+                      }
+                      className="group relative flex h-20 flex-col items-center justify-center overflow-hidden rounded-lg border border-border bg-muted/20 p-2 text-center transition-colors hover:border-primary/50 hover:bg-primary/5"
                     >
-                      <ImagePlus className="h-3.5 w-3.5 text-sky-400" />
-                      <span className="font-mono text-[10px] uppercase text-muted-foreground">
-                        {getCategoryLabel(doc.category)}
-                      </span>
-                      <span className="max-w-[160px] truncate font-medium text-foreground">
+                      <ImagePlus className={cn("mb-1 h-4 w-4 opacity-80", accentClass)} />
+                      <span className="line-clamp-2 w-full text-[10px] font-medium leading-tight text-foreground">
                         {doc.file_name}
                       </span>
+                      <div className="absolute inset-0 flex items-center justify-center gap-1 bg-background/80 opacity-0 backdrop-blur-[1px] transition-opacity group-hover:opacity-100">
+                        <Eye className="h-3.5 w-3.5 text-primary" />
+                        <span className="text-[11px] font-medium text-foreground">View</span>
+                      </div>
                     </button>
                   ))}
+                  {canManageLead && docs.length < 5 && (
+                    <button
+                      type="button"
+                      onClick={() => setEvidenceMode(mode)}
+                      className="flex h-20 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border/80 bg-muted/10 text-muted-foreground transition-colors hover:border-primary/50 hover:bg-primary/5 hover:text-primary"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span className="text-[10px] font-medium">Add Proof</span>
+                    </button>
+                  )}
                 </div>
+              </div>
+            );
+
+            return (
+              <div className="rounded-xl border border-border bg-card p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400">
+                      <ShieldCheck className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-semibold text-foreground leading-none">Stage Evidence</h3>
+                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        {totalProofs} screenshot{totalProofs !== 1 ? "s" : ""} attached
+                      </p>
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/40 px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                    <Eye className="h-3 w-3" /> View Only
+                  </span>
+                </div>
+
+                {outreachDocs.length > 0 && renderGroup("Outreach Proof", outreachDocs, "text-sky-400", "outreach")}
+                {responseDocs.length > 0 && renderGroup("Response Proof", responseDocs, "text-emerald-400", "response")}
               </div>
             );
           })()}
@@ -1210,6 +1258,73 @@ const LeadDetailPage = () => {
         defaultLeadName={lead.company_name ? `${lead.name} (${lead.company_name})` : lead.name}
         defaultTaskType="call"
       />
+      <Dialog open={bookMeetingOpen} onOpenChange={setBookMeetingOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <CalendarCheck className="h-4 w-4 text-primary" />
+              Schedule Meeting
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Pick the meeting date &amp; time for <span className="font-medium text-foreground">{lead.name}</span> before moving to Meeting Booked.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid grid-cols-1 gap-3 py-2 sm:grid-cols-2">
+            <div className="space-y-1">
+              <label className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                Meeting Date
+              </label>
+              <Input
+                type="date"
+                value={meetingDate}
+                onChange={(e) => setMeetingDate(e.target.value)}
+                className="h-9 border-border bg-muted/30 text-sm [color-scheme:dark] [.light_&]:[color-scheme:light]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
+                Meeting Time
+              </label>
+              <Input
+                type="time"
+                value={meetingTime}
+                onChange={(e) => setMeetingTime(e.target.value)}
+                className="h-9 border-border bg-muted/30 text-sm [color-scheme:dark] [.light_&]:[color-scheme:light]"
+              />
+            </div>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => setBookMeetingOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              className="gap-1.5 bg-[#2563EB] text-white hover:bg-[#1D4ED8]"
+              disabled={!meetingDate || updateLead.isPending}
+              onClick={() => {
+                const [y, m, d] = meetingDate.split("-").map(Number);
+                const [hh, mm] = (meetingTime || "11:00").split(":").map(Number);
+                const scheduled = new Date(y, (m || 1) - 1, d || 1, hh || 0, mm || 0, 0, 0);
+                updateLead.mutate(
+                  {
+                    status: "meeting_booked",
+                    moved_to_meeting: true,
+                    moved_to_meeting_at: new Date().toISOString(),
+                    meeting_scheduled_at: scheduled.toISOString(),
+                  },
+                  {
+                    onSuccess: () => setBookMeetingOpen(false),
+                  }
+                );
+              }}
+            >
+              <CalendarCheck className="h-3.5 w-3.5" />
+              Confirm Meeting
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

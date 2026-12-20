@@ -55,6 +55,13 @@ const COLUMNS = [
     countColor: "bg-warning/15 text-warning",
   },
   {
+    id: "meeting_booked",
+    label: "Meeting Booked",
+    color: "border-violet-500",
+    bgTint: "bg-violet-500/[0.05]",
+    countColor: "bg-violet-500/20 text-violet-400",
+  },
+  {
     id: "lead_won",
     label: "Lead Won",
     color: "border-success",
@@ -204,7 +211,7 @@ export default function LeadsKanbanView({ leads, isLoading }: Props) {
 
   if (isLoading) {
     return (
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
         {COLUMNS.map((col) => (
           <div key={col.id} className={`space-y-3 rounded-xl border-t-2 ${col.color} ${col.bgTint} p-3`}>
             <div className="flex items-center justify-between">
@@ -226,7 +233,7 @@ export default function LeadsKanbanView({ leads, isLoading }: Props) {
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
         {COLUMNS.map((col) => (
           <KanbanColumn
             key={col.id}

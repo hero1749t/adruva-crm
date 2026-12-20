@@ -455,7 +455,10 @@ const ClientDetailPage = () => {
                     >
                       <SelectTrigger className="h-9 border-border bg-muted/30 text-sm capitalize"><SelectValue placeholder="Select plan" /></SelectTrigger>
                       <SelectContent>
-                        {planOptions.map((p) => (
+                        {(client.plan && !planOptions.includes(client.plan)
+                          ? [client.plan, ...planOptions]
+                          : planOptions
+                        ).map((p) => (
                           <SelectItem key={p} value={p} className="capitalize">{p}</SelectItem>
                         ))}
                       </SelectContent>

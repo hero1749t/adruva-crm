@@ -251,7 +251,7 @@ export function ConvertToClientDialog({
             </div>
             <div className="space-y-1">
               <label className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-                6. Offer Bundle
+                4. Offer Bundle
               </label>
               <Input value={offerBundle} onChange={(e) => setOfferBundle(e.target.value)} placeholder="SV-01 / SV-06 / OG-01..." className="h-9 border-border bg-muted/30 text-sm" />
             </div>
@@ -290,7 +290,7 @@ export function ConvertToClientDialog({
 
           <div className="space-y-1">
             <label className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">
-              4. Buyer Pain Quote & Observations
+              5. Buyer Pain Quote & Observations
             </label>
             <Textarea
               value={buyerPainQuote}
